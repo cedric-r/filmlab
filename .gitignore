@@ -6,3 +6,8 @@ dist/
 *.egg-info/
 probe.png
 shots/
+
+# mfilm's own outputs, kept as the reference an engine change is checked against
+# (regenerate with mfilm's devtest; see verification/README.md)
+verification/tables/
+verification/*.FOP
