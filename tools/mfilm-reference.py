@@ -16,7 +16,9 @@ There are two things to keep, and they come from different places:
   `devtest`, which writes the *look-mixed* tables (`FOS_MIX=1`);
 * **the colour** — mfilm's **release** asset `M-Film-<tag>-tables.zip`, which
   holds the 68 `LOOKnn.LUT` the card actually ships, baked from `.cube` files.
-  Only upstream publishes releases, the fork does not.
+  Only upstream publishes releases, the fork does not. The sample frame is
+  developed **with these** (`FOS_LUT_DIR`), not with `FOS_MIX`: for 63 of the 68
+  films the look-mixed table is a different picture.
 
 Both matter, and they are not the same tables: the look-mixed ones are the right
 colour for only five films, and the shipped ones are the real colour.
@@ -59,7 +61,7 @@ DEFAULTS = {
     "upstream": "https://github.com/HNGSeries/mfilm-canon-film-simulation.git",
     "raw": "ml-dev/films/sample/SAMPLE.CR2",
     "film": "portra400",
-    "env": {"FOS_MIX": "1", "FOS_SIZE": "2"},
+    "env": {"FOS_SIZE": "2"},          # and FOS_LUT_DIR: the card's own tables
     # where the card's own tables come from; releases exist upstream only
     "release": {"repo": "https://github.com/HNGSeries/mfilm-canon-film-simulation",
                 "tag": "v0.2.4", "asset": "M-Film-0.2.4-tables.zip"},
@@ -175,7 +177,10 @@ def _look_mixed(m: dict, sim: Path):
     MIXED.mkdir(parents=True)
     run([str(sim / "out" / "devtest"), "-T", str(MIXED)], cwd=sim, quiet=True)
 
-    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", **m["env"]}
+    # FOS_LUT_DIR, not FOS_MIX: develop with the tables the card ships, which is
+    # the colour the camera and Darkrooms make. FOS_MIX would mix them from the
+    # look, and for 63 of the 68 films that is a different picture.
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "FOS_LUT_DIR": str(SHIPPED), **m["env"]}
     jpg = VERIFY / "portra400-large.jpg"
     fop = VERIFY / "portra400-screen.FOP"
     ppm = VERIFY / "portra400-screen.ppm"
@@ -238,8 +243,8 @@ def cmd_sync(args):
         raise SystemExit("could not resolve the branch tip; pass --commit")
     m["commit"] = commit
     sim = _fetch_tree(m, args.ref or commit)
+    _shipped_tables(m)                 # first: the development reads these
     _look_mixed(m, sim)
-    _shipped_tables(m)
     MANIFEST.write_text(json.dumps(m, indent=2) + "\n")
     print(f"wrote {MANIFEST.relative_to(ROOT)}")
     return cmd_verify(args)

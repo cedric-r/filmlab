@@ -98,7 +98,7 @@ def _corners(pr, pg, pb):
     w2 = np.where(a, np.where(b, fg - fb, np.where(c, fb - fg, fr - fg)),
                   np.where(b2, fg - fr, np.where(c2, fb - fr, fr - fb)))
     w3 = np.where(a, np.where(b, fb, np.where(c, fg, fg)),
-                  np.where(b2, fr, fr))
+                  np.where(b2, fr, np.where(c2, fr, fb)))
     return o1, o2, w0, w1, w2, w3
 
 

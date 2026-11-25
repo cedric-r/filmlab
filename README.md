@@ -12,119 +12,119 @@ fast. **This is that program, written from scratch.**
 
 ## Status
 
-Early, but the colour is right. The design system, the shell and the first two
-screens are real, and the engine's colour half is built and checked against
-mfilm's own.
+The **engine works and is checked against mfilm's own, end to end**. The screens
+are built but still show made-up rolls: the engine is not wired to them yet.
 
 - [x] design system (`filmlab/theme.py`) — Darkrooms' palette, type and rules
-- [x] the shell: header, routes, a screen stack
-- [x] **Connect** and **Film rolls**
-- [x] **the engine's colour**: Cineon, the look model, and the 33³ table —
-      **68/68 films byte-for-byte against mfilm's own** — and the 68 tables the
-      card actually ships, read, hash-checked and ready to develop with
-- [x] **the raw path**: the black level, the frame's own white balance, where
-      the frame clips, and camera colour to linear sRGB — **identical to mfilm's
-      own dumps, every pixel of the 720 × 480 grid**
-- [ ] the rest of the stages at full size: the scanner's exposure, the vignette,
-      halation, the film's table, grain, and the file
+- [x] the shell, and **Connect** and **Film rolls**
+- [x] **the raw path** — identical to mfilm's own dumps, every pixel
+- [x] **the colour** — the tables the card ships, and the look model behind them
+- [x] **the stages** — exposure, vignette, halation, table, grain, the file
+- [x] **the developed print is mfilm's picture**: dE2000 mean 0.045, worst block
+      0.174, against mfilm's own limit of 1 and 3
+- [ ] **full size** — every pixel of the RAW, which needs a demosaic (below)
 - [ ] **Develop**, **Developing**, **Lights on**, **Choose a film**
+- [ ] the engine wired to the screens, and a CLI
 
 ## The engine
 
-**mfilm's arithmetic, at full size.** The pipeline is the ten steps written down
-in mfilm's `ml-dev/DEVELOPING.md` and implemented in `ml-dev/filmos/fos_dev.c`:
-black/white level → the frame's own white balance → where the frame clips →
-camera colour to linear sRGB → the scanner's exposure → the vignette → halation
-→ the film's colour table → grain → the file.
+**mfilm's arithmetic.** The pipeline is the ten steps written down in mfilm's
+`ml-dev/DEVELOPING.md` and implemented in `ml-dev/filmos/fos_dev.c`:
 
-Two deliberate choices, both Cedric's:
+    1  the black level, from the masked columns left of the picture
+    2  the frame's own white balance, from Canon's maker note
+    3  where this frame clips, from its own blown samples
+    4  camera colour to linear sRGB
+    5  the scanner's exposure: the frame keyed to 0.11, plus the stock's offset
+    6  the vignette
+    7  halation: the highlights' glow, gathered on a quarter-size grid
+    8  the film's colour table, tetrahedral
+    9  grain: a draw at every print pixel, spread into the stock's clumps
+    10 the file: JPEG, quality 92, 4:2:0
 
-- **mfilm's engine, not latent's.** `~/workspace/filmbag` (latent) has its own
-  fitted look; it is not used here. The point is to be compatible with
-  Darkrooms, and mfilm writes its own arithmetic down precisely so that other
-  implementations can match it.
-- **Full size.** mfilm's camera can only draw its largest print — *Large*, half
-  the sensor each way (2592×1728 on an 18 MP frame). Darkrooms' *Full size* is
-  every pixel of the RAW, 5184×3456, and that is what this develops. The
-  stages are unchanged; only the enlargement factor is 1 instead of 2.
+It is mfilm's engine and not latent's on purpose: `~/workspace/filmbag` (latent)
+has its own fitted look, and the point here is to be compatible with Darkrooms.
+mfilm writes its arithmetic down precisely so that other implementations *can*
+match it, and it does: the numbers above are mfilm's own.
 
-Everything is **float32**, because mfilm works in `float`. This is not
-fussiness: the look model's hue sigma came out one ulp different when computed
-in double and rounded once, and that single ulp moved a byte of a table.
+Everything is **float32**, because mfilm works in `float`. This is not fussiness —
+computing the look model's hue sigma in double and rounding once moved a byte of
+a table.
 
-**Two table sets, and they are not the same colour.** mfilm has a table mixed
-from each film's look, and the tables the card actually ships, baked from
-`.cube` files. **63 of the 68 films take their colour from the baked table**, so
-for all but five the look-mixed one is a different picture. filmlab develops
-with the shipped set and falls back to mixing from the look, which is what the
-camera does the first time it meets a film whose table is not on the card. The
-shipped tables come from mfilm's release asset, checked against its own
-`SHA256SUMS`; the arithmetic comes from the pinned branch.
+### Two table sets, and they are not the same colour
 
-### What is built
+mfilm has a table **mixed from each film's look**, and the tables the card
+**actually ships**, baked from `.cube` files. **63 of the 68 films take their
+colour from the baked table**, so for all but five the look-mixed one is a
+different picture. filmlab develops with the shipped set and falls back to
+mixing from the look, which is what the camera does the first time it meets a
+film whose table is not on the card. The shipped tables come from mfilm's release
+asset, checked against its own `SHA256SUMS`.
+
+That distinction cost a day: the oracle was first built with `FOS_MIX=1` — the
+look-mixed tables — so the engine and the oracle were developing *different
+films*, and no amount of arithmetic would close the gap.
+
+### Full size needs a demosaic
+
+mfilm's camera can only draw **Large** — its pixels two by two, 2592×1728 on an
+18 MP frame — or Medium, three by three. That is not a memory limit but the
+design: at two by two a print pixel holds one red, two greens and a blue, and the
+stages need no interpolation at all ("nothing to interpolate").
+
+At **one to one — every pixel of the RAW, Darkrooms' *Full size*** — a print
+pixel holds a single sample of a single colour, and the other two channels are
+empty. mfilm stops at 2 for exactly this reason. So full size is not a flag on
+these stages: it needs a **demosaic** in front of them — a change to the
+*sampling*, not to the developing, and one where Darkrooms' own choice is not
+observable from outside. `Develop.picture(level)` takes the level, and level 1
+refuses until that decision is made.
+
+## What is built
 
 | | |
 |---|---|
 | `engine/raw.py` | the CR2's own geometry: the picture area, the masked columns and Canon's white balance, parsed from the TIFF rather than taken from a library |
-| `engine/frame.py` | steps 1–4: black level, the frame's own balance, where it clips, and camera colour to linear sRGB — on the print grid, a print pixel the mean of the samples that fall in it |
+| `engine/frame.py` | steps 1–4, on the print grid — a print pixel is the mean of the samples that fall in it |
 | `engine/cineon.py` | Cineon code, the density of a film scan — the table's index |
-| `engine/look.py` | `fos_film_color`: the logistic curve, the saturation move, the selective hue shifts; and the look as mfilm packs it, with its hash |
-| `engine/table.py` | the 33³ table, the `FOL1` file, and the tetrahedral lookup |
-| `engine/stocks.json` | the 68 films, **imported from mfilm**, not retyped (`tools/import-stocks.py`) |
-| `engine/table.py` `Shipment` | the 68 tables the card ships, by film key, each checked against its look's hash; falls back to mixing when a table is missing |
+| `engine/look.py` | `fos_film_color`: the logistic curve, the saturation move, the selective hue shifts; the look as mfilm packs it, with its hash |
+| `engine/table.py` | the 33³ table, the `FOL1` file, the tetrahedral lookup, and the 68 the card ships |
+| `engine/develop.py` | steps 5–9, and the file |
+| `engine/measure.py` | sRGB to Lab and plain dE2000 — mfilm's own way of comparing two prints |
+| `engine/stocks.json` | the 68 films, **imported from mfilm**, not retyped |
 
-### How it is checked
+## How it is checked
 
-Against mfilm's own developer, never against a description of it. `tools/mfilm-reference.py`
-pins one commit, builds that mfilm's `devtest`, and keeps its output in
-`verification/`.
+Against mfilm's own developer, never against a description of it.
+`tools/mfilm-reference.py` pins one commit, builds that mfilm's `devtest`, and
+keeps what it writes in `verification/`. Every check is **exact where exactness
+is possible**, and says what is left over when it is not.
 
-- **the raw path**, against mfilm's own `FOS_DUMP_LIN` and `FOS_DUMP_CUT`:
-  720 × 480 of three int32 (scene-linear sRGB, before the scanner and the film)
-  and a byte a pixel of where a colour reached the frame's clip. **Identical,
-  every pixel** — which is what makes the geometry, the black from the masked
-  columns, the frame's own white balance, the clip and the matrix all right at
-  once, and is why there is nothing left to interpret.
-- **the film tables**, in two parts. Ours against the 68 look-mixed
-  `LOOKnn.LUT`: **68/68 byte for byte**. The single difference in 737,152 is
-  explained rather than tolerated — `tools/check-tables.py` recomputes that grid
-  point in **float64**, a second implementation, and requires it to be a rounding
-  knife-edge on which ours is the exact answer (`cinestill800t`, exact value
-  12.0000000). And the 68 shipped tables' header hashes against the looks we
-  imported: **68/68**, which is what proves `stocks.json` carries mfilm's own
-  numbers rather than a retyping of them.
-- **a developed frame**, next, by dE2000 on a 30 × 20 block reduction — mfilm's
-  own check, *mean ≤ 1, worst block ≤ 3*.
+| check | what |
+|---|---|
+| `check-raw.py` | steps 1–4 against mfilm's own `FOS_DUMP_LIN` and `FOS_DUMP_CUT` — the 720×480 linear picture and the clip mask. **Identical, every pixel** |
+| `check-lookup.py` | the tetrahedral lookup against a transliteration of `lut_apply()` — 20,000 positions, and the grid points exactly. It found a wrong corner weight that made every print whose blue was darkest too cool |
+| `check-tables.py` | the 68 look-mixed tables, **byte for byte** (one byte in 737,152 is a float32 knife-edge where an independent float64 evaluation shows ours is the exact answer); and the 68 shipped tables' hashes against the looks we imported |
+| `check-develop.py` | the developed print against mfilm's, at Large — **dE2000 mean 0.045, worst block 0.174**, inside mfilm's limit of 1 and 3 |
+
+```sh
+./.venv/bin/python tools/smoke.py     # all of it, ~15 s
+```
 
 ## Tracking mfilm
 
 **The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not
 upstream `HNGSeries`.** Upstream *deletes* the branches the develop work lives
 on; the fork still holds them, while both `main`s are the same commit and every
-shared branch matches. The fork is therefore strictly the more complete of the
-two for this purpose. It is a remote named `mfilm`, **fetch-only** — push is
-wired to a dead URL so a mistake is loud rather than damaging.
+shared branch matches. The tables come from upstream's release, because that is
+where releases are published. The fork is a remote named `mfilm`, **fetch-only** —
+push is wired to a dead URL so a mistake is loud rather than damaging.
 
 ```sh
 tools/mfilm-reference.py status   # has the branch moved since we pinned it?
-tools/mfilm-reference.py sync     # fetch the pin, build devtest, remake the corpus
-tools/mfilm-reference.py verify   # is the corpus the corpus we pinned?
+tools/mfilm-reference.py sync     # fetch, build, download, remake the corpus
+tools/mfilm-reference.py verify   # is what is on disk what we pinned?
 ```
-
-`verification/reference.json` is the pin: repository, branch, commit, and the
-sha256 of every artifact, the 68 tables included. Only the developed frame
-(`portra400-large.jpg`) is committed besides it, because that one is worth
-looking at; the rest is machine-only and `sync` rebuilds every byte of it.
-
-## Checks
-
-```sh
-./.venv/bin/python tools/smoke.py
-```
-
-Every screen renders headless, every film's table still matches mfilm's, and the
-reference is still the one we pinned. Run it before a commit; there is no test
-framework here yet and this is not trying to become one.
 
 ## Running
 
@@ -149,9 +149,8 @@ Development flags:
 | `filmlab/theme.py` | the design system: Darkrooms' palette, type and rules |
 | `filmlab/widgets/` | the drawn parts — canisters, filmstrips, the camera, the tick |
 | `filmlab/screens/` | one module per screen |
-| `filmlab/model.py` | what the screens show |
-| `filmlab/demo.py` | made-up rolls, for the screens with no card present |
-| `tools/` | the reference tracker, the importer and the checks (`check-raw.py`, `check-tables.py`, `smoke.py`) |
+| `filmlab/model.py`, `demo.py` | what the screens show, and made-up rolls |
+| `tools/` | the reference tracker, the importer and the checks |
 | `verification/` | mfilm's own output, kept as the oracle |
 
 ## Licence

@@ -5,7 +5,6 @@
   "raw": "ml-dev/films/sample/SAMPLE.CR2",
   "film": "portra400",
   "env": {
-    "FOS_MIX": "1",
     "FOS_SIZE": "2"
   },
   "release": {
@@ -18,15 +17,15 @@
   "artifacts": [
     {
       "name": "portra400-large.jpg",
-      "sha256": "d1d6a7e3d642dc01513d4f8e34fb2c3cb241b59b61c4a149179d940efcc959e8"
+      "sha256": "893a89553a7ede01a3f4ee41f8edd064b01f5f7e677c6dc1802bfeb3548e7201"
     },
     {
       "name": "portra400-screen.FOP",
-      "sha256": "9d53707c9601c6132e285938c779ddd2228d73075622d77616ec5cc2eb9409c8"
+      "sha256": "2bc7480abc12102877c29ca481d8240adcc4696724eb5f99c6e1d3d1f2f0d9c7"
     },
     {
       "name": "portra400-screen.ppm",
-      "sha256": "789b1053f3900e670b15b7599c8a057683f760e3dc29d21f107b7a94f2962190"
+      "sha256": "2b141336e239ba8a4bd28bda9a4726b2084aec7eedf7d292550b398b6c6b1a5c"
     },
     {
       "name": "portra400-lin.raw",

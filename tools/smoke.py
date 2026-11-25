@@ -8,7 +8,9 @@ the short list of things that must still be true. Exit code is the answer.
     the cheapest way to catch a broken import, a Qt call that moved, or a
     paint that throws, none of which a type checker would notice;
   * the raw path is byte for byte mfilm's, every pixel;
+  * the tetrahedral lookup is mfilm's, exactly;
   * every film's colour table still matches mfilm's own, byte for byte;
+  * the developed print is mfilm's picture, inside its own dE2000 limit;
   * the engine reference is still the one we pinned.
 """
 
@@ -63,8 +65,14 @@ def main() -> int:
     print("\nraw path")
     failures += checked("the raw path", "check-raw.py")
 
+    print("\nlookup")
+    failures += checked("the tetrahedral lookup", "check-lookup.py")
+
     print("\ntables")
     failures += checked("the film tables", "check-tables.py")
+
+    print("\nprint")
+    failures += checked("the developed print", "check-develop.py")
 
     print("\nreference")
     failures += checked("the engine reference", "mfilm-reference.py", "verify")
