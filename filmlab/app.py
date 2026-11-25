@@ -1,0 +1,191 @@
+"""filmlab — the shell: a header, a stack of screens, and the routes.
+
+Five screens, in the order Darkrooms has them: Connect -> Film rolls ->
+Develop -> Developing -> Lights on. Develop is a panel over the rolls rather
+than a screen of its own, which is how Darkrooms does it and how it reads best:
+you are still looking at the rolls while you choose what to do with them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
+                               QMainWindow, QPushButton, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+from . import theme
+from .model import Roll, Source
+from .screens.connect import ConnectScreen
+from .screens.placeholder import PlaceholderScreen
+from .screens.rolls import RollsScreen
+
+ROUTES = ("connect", "rolls", "developing", "lights")
+_VERSION = "0.0.1"
+
+
+class Aperture(QWidget):
+    """The mark: an amber tile with a dark lens in it."""
+
+    def __init__(self, size: int = 24, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = float(self.width())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.AMBER))
+        p.drawRoundedRect(QRectF(0, 0, w, w), w * 0.30, w * 0.30)
+        p.setBrush(QColor(theme.AMBER_INK))
+        p.drawEllipse(QPointF(w / 2, w / 2), w * 0.26, w * 0.26)
+        p.setBrush(QColor(theme.AMBER))
+        p.drawEllipse(QPointF(w / 2, w / 2), w * 0.11, w * 0.11)
+        p.end()
+
+
+class Header(QFrame):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(theme.HEADER_HEIGHT)
+        self.setStyleSheet("border-bottom:1px solid #2b2a27;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(20, 0, 20, 0)
+        lay.setSpacing(10)
+        lay.addWidget(Aperture(24))
+        word = QLabel("FILMLAB")
+        word.setProperty("role", "wordmark")
+        lay.addWidget(word)
+        sep = QFrame()
+        sep.setFixedWidth(1)
+        sep.setFixedHeight(18)
+        sep.setStyleSheet("background:#2b2a27;")
+        lay.addSpacing(2)
+        lay.addWidget(sep)
+        lay.addSpacing(2)
+        self.source = QLabel("no source")
+        self.source.setProperty("role", "faint")
+        lay.addWidget(self.source)
+        lay.addStretch(1)
+        self.state = QLabel("")
+        self.state.setProperty("role", "amber-label")
+        lay.addWidget(self.state)
+        gear = QPushButton("⚙")
+        gear.setProperty("role", "link")
+        gear.setFixedWidth(34)
+        lay.addWidget(gear)
+
+    def set_source(self, text: str):
+        self.source.setText(text or "no source")
+
+    def set_state(self, text: str):
+        self.state.setText(text)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, demo: bool = False, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("filmlab")
+
+        root = QWidget()
+        self.setCentralWidget(root)
+        lay = QVBoxLayout(root)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        self.header = Header()
+        lay.addWidget(self.header)
+
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+
+        self.connect = ConnectScreen()
+        self.rolls = RollsScreen()
+        self.developing = PlaceholderScreen(
+            "The lights go red",
+            "Not built yet.\nThe safelight, the drying line, the step readout and "
+            "the parallel develop.",
+        )
+        self.lights = PlaceholderScreen(
+            "Lights on",
+            "Not built yet.\nThe contact sheets, the roll folders and the "
+            "developed rolls.",
+        )
+        for w in (self.connect, self.rolls, self.developing, self.lights):
+            self.stack.addWidget(w)
+
+        self.connect.open_folder.connect(self.show_demo_or_rolls)
+        self.rolls.develop_requested.connect(self._develop)
+        self.developing.back.connect(lambda: self.go("rolls"))
+        self.lights.back.connect(lambda: self.go("rolls"))
+
+        self.demo = demo
+        if demo:
+            self._load(*self._demo())
+        else:
+            self.go("connect")
+
+    # -- data -------------------------------------------------------------
+
+    @staticmethod
+    def _demo() -> tuple[Source, list[Roll]]:
+        from . import demo as demo_mod
+        return demo_mod.demo_source(), demo_mod.demo_rolls()
+
+    def _load(self, source: Source, rolls: list[Roll]):
+        self.header.set_source(source.label)
+        self.rolls.show_rolls(source, rolls)
+        self.go("rolls")
+
+    def show_demo_or_rolls(self):
+        if self.demo:
+            self._load(*self._demo())
+        else:
+            self.header.set_state("NO SOURCE")
+
+    def _develop(self, rolls: list[Roll]):
+        self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
+        self.go("developing")
+
+    # -- routing ----------------------------------------------------------
+
+    def go(self, name: str):
+        self.stack.setCurrentIndex(ROUTES.index(name))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="filmlab", description="A desktop developer for film rolls.")
+    ap.add_argument("--demo", action="store_true",
+                    help="show made-up rolls, so the screens have something in them")
+    ap.add_argument("--shot", metavar="PNG",
+                    help="render a screen to a PNG and exit (needs no window)")
+    ap.add_argument("--screen", default="rolls", choices=ROUTES,
+                    help="which screen --shot renders")
+    ap.add_argument("--size", default="1440x900")
+    args = ap.parse_args(argv)
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationName("filmlab")
+    app.setApplicationDisplayName("filmlab")
+    app.setStyleSheet(theme.stylesheet())
+
+    win = MainWindow(demo=args.demo or bool(args.shot))
+    w, _, h = args.size.partition("x")
+    win.resize(int(w), int(h))
+
+    if args.shot:
+        win.go(args.screen)
+        if args.screen == "connect":
+            win.header.set_source("")
+            win.header.set_state("")
+        win.show()
+        app.processEvents()
+        win.grab().save(args.shot)
+        return 0
+
+    win.show()
+    return app.exec()
