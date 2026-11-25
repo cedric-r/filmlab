@@ -4,9 +4,7 @@
   "upstream": "https://github.com/HNGSeries/mfilm-canon-film-simulation.git",
   "raw": "ml-dev/films/sample/SAMPLE.CR2",
   "film": "portra400",
-  "env": {
-    "FOS_SIZE": "2"
-  },
+  "env": {},
   "release": {
     "repo": "https://github.com/HNGSeries/mfilm-canon-film-simulation",
     "tag": "v0.2.4",
@@ -18,6 +16,10 @@
     {
       "name": "portra400-large.jpg",
       "sha256": "893a89553a7ede01a3f4ee41f8edd064b01f5f7e677c6dc1802bfeb3548e7201"
+    },
+    {
+      "name": "portra400-medium.jpg",
+      "sha256": "eba4f18745b9c698a4edd6c7a9324079a16fca1ea74d9a54a9b5e63a51cfdb20"
     },
     {
       "name": "portra400-screen.FOP",

@@ -11,28 +11,64 @@ Steps 5 to 9 of mfilm's pipeline, as `fos_dev.c` does them, plus the file.
     9  grain -- a draw at every print pixel, spread into clumps by the stock's
        `grain_size`, added strongest in the mid tones
 
-The print's size is the one thing that varies. mfilm's camera can only draw
-**Large** (its pixels two by two, 2592x1728 on an 18 MP frame) or Medium (three
-by three); the exposure and the glow are always measured at 720x480 and then
-applied to the bigger grid, which is why the size costs nothing but the
-arithmetic of the enlargement. `Develop.picture(level)` takes the level directly:
-2 is Large, 3 is Medium.
+The print's size is the one thing that varies, and there are four of them
+(`Size`). mfilm's camera draws three: Small, its own 720 x 480 screen print,
+Medium at three sensor pixels to a print pixel and Large at two. The exposure
+and the glow are always measured at 720 x 480 and then applied to the bigger
+grid, which is why a size costs nothing but the arithmetic of the enlargement.
+Those three are mfilm's and are checked against mfilm's own prints.
 
-**Level 1 -- every pixel of the RAW -- is not this pipeline**, and that is worth
-knowing. At two by two a print pixel holds one red, two greens and a blue, which
-is what the whole design assumes ("nothing to interpolate"); at one to one it
-holds *one* sample, one colour, and the other two channels are empty. mfilm
-stops at 2 for that reason. A full-size develop needs a demosaic in front of
-these stages -- a change to the sampling, not to the developing.
+**Full -- one to one, every pixel of the RAW -- is the fourth, and it is not
+mfilm's.** mfilm's camera cannot draw below two by two: at two by two a print
+pixel holds one red, two greens and a blue, which is what the whole design
+assumes ("nothing to interpolate"). At one to one a site holds *one* sample of
+*one* colour and the other two are empty, so Full needs a demosaic in front of
+these stages -- a change to the sampling, not to the developing -- and that
+demosaic is the one place in the engine with no mfilm to be right against.
+See `_demosaic`.
 """
 
 from __future__ import annotations
+
+import enum
 
 import numpy as np
 
 from . import cineon
 from .look import Look, film_color
 from .table import Table
+
+class Size(enum.IntEnum):
+    """The print's sizes: mfilm's three, and one it has not got.
+
+    mfilm's camera numbers its own three (`fos.h`, `FOS_SIZE_*`), and the order
+    is kept here so the two can be read side by side. The sensor's pixels two by
+    two is as far as the camera goes, and that is Darkrooms' smallest print too,
+    so **Full** is below the size either of them draws.
+    """
+
+    SMALL = 0           # the screen's print: 720 x 480, the picture inside it
+    MEDIUM = 1          # a third of the sensor each way
+    LARGE = 2           # half of it: mfilm's biggest, Darkrooms' smallest
+    FULL = 3            # one to one, every pixel of the RAW
+
+
+# the raw samples to a print pixel each way. Small is not a bin at all -- the
+# screen's print is frame.py's mapping of the crop onto 720 x 480 -- and the
+# other two are mfilm's `big_bin()`: three, and two.
+SIZE_BIN = {Size.SMALL: 0, Size.MEDIUM: 3, Size.LARGE: 2, Size.FULL: 1}
+SIZE_NAMES = {Size.SMALL: "Small", Size.MEDIUM: "Medium", Size.LARGE: "Large",
+              Size.FULL: "Full"}
+
+
+def size_of(what) -> Size:
+    """A `Size`, from a `Size`, its name, or its number."""
+    if isinstance(what, Size):
+        return what
+    if isinstance(what, str):
+        return Size[what.strip().upper()]
+    return Size(what)
+
 
 GW, GH = 180, 120                       # the halation grid: the print's quarters
 GRAIN_TAP = np.array([
@@ -54,6 +90,45 @@ GRAIN_W = np.array([0, 139, 223, 247, 253, 246, 203, 116, 0], dtype=np.int64)
 GRAIN_GAIN = np.float32(1.7320508)      # sqrt 3: the lab's normalised normal from a flat draw
 GRAIN_CLUMP_MAX = np.float32(1.5)
 CIN_LOOKUP = None
+
+# The demosaic's filters, over 8: Malvar, He and Cutler, "High-Quality Linear
+# Interpolation for Demosaicing of Bayer-Patterned Color Images" (ICASSP 2004),
+# Table 1. The layout they are set out for is this engine's: the site whose row
+# and column parities are both even is red, both odd is blue, and the other two
+# are green.
+_MHC_G = np.array([                     # green, at a red or a blue site
+    [0, 0, -1, 0, 0],
+    [0, 0, 2, 0, 0],
+    [-1, 2, 4, 2, -1],
+    [0, 0, 2, 0, 0],
+    [0, 0, -1, 0, 0],
+], dtype=np.float64)
+
+_MHC_RB_AT_G = np.array([               # red at a green in a red row: along the row
+    [0, 0, 0.5, 0, 0],
+    [0, -1, 0, -1, 0],
+    [-1, 4, 5, 4, -1],
+    [0, -1, 0, -1, 0],
+    [0, 0, 0.5, 0, 0],
+], dtype=np.float64)
+
+_MHC_OPP_AT_RB = np.array([             # blue at a red site, red at a blue one
+    [0, 0, -1.5, 0, 0],
+    [0, 2, 0, 2, 0],
+    [-1.5, 0, 6, 0, -1.5],
+    [0, 2, 0, 2, 0],
+    [0, 0, -1.5, 0, 0],
+], dtype=np.float64)
+
+# what each of the four kinds of site takes, by its (row parity, column parity):
+# `None` is the site's own sample, which needs no filter, and the two greens of
+# a green site turn on whether its row is a red one or a blue one
+_DEMOSAIC = {
+    (0, 0): {0: None, 1: _MHC_G, 2: _MHC_OPP_AT_RB},          # a red site
+    (1, 1): {2: None, 1: _MHC_G, 0: _MHC_OPP_AT_RB},          # a blue site
+    (0, 1): {1: None, 0: _MHC_RB_AT_G, 2: _MHC_RB_AT_G.T},    # green in a red row
+    (1, 0): {1: None, 0: _MHC_RB_AT_G.T, 2: _MHC_RB_AT_G},    # green in a blue row
+}
 
 
 def cin_table():
@@ -229,25 +304,40 @@ class Develop:
 
     # -- 5: the exposure --------------------------------------------------
 
-    def _expose(self, sums, er, orf, ec, oc, bw, bh):
-        n = [er * ec, er * oc + orf * ec, orf * oc]
+    def _camera(self, sums, n):
+        """`expose_cam()`: what the frame's own values are at each print pixel.
+
+        `sums` is what the raw samples that fell in the pixel add up to, per
+        channel, and `n` how many there were. A block average arrives with four
+        or sixteen of them; an interpolated pixel arrives with 128 to the sample
+        (`_full_linear`), which is what makes one road serve both.
+        """
         recip = np.zeros(256, dtype=np.int64)
         recip[1:] = 65536 // np.arange(1, 256)
-        s = sums.reshape(bh, bw, 3)
-        cam = np.zeros((bh, bw, 3), dtype=np.int64)
+        cam = np.zeros(sums.shape, dtype=np.int64)
         for c in range(3):
-            nc = n[c]
+            nc = n[..., c]
             safe = np.clip(np.where((nc > 0) & (nc < 256), nc, 1), 0, 255)
-            m = np.where(nc < 256, (s[..., c] * recip[safe]) >> 12, 0) - self.black16
+            m = np.where(nc < 256, (sums[..., c] * recip[safe]) >> 12, 0) - self.black16
             v = np.where(m > 0, (np.maximum(m, 0) * self.pre[c]) >> 14, 0)
             cam[..., c] = np.clip(v, 0, self.clip)
-        lin = np.zeros((bh, bw, 3), dtype=np.int64)
+        return cam
+
+    def _linear(self, cam):
+        """`expose_lin()`: the camera's own values to the frame's exposed
+        scene-linear sRGB, where the film and the scanner's key are measured."""
+        lin = np.zeros(cam.shape, dtype=np.int64)
         for c in range(3):
             v = (self.mat[c][0] * cam[..., 0] + self.mat[c][1] * cam[..., 1]
                  + self.mat[c][2] * cam[..., 2]) >> 12
             v = np.clip(v, 0, self.clip)
             lin[..., c] = np.minimum((v * self.mul) >> 12, 65535)
         return lin.astype(np.int64)
+
+    def _expose(self, sums, er, orf, ec, oc, bw, bh):
+        """The three sizes that take a block of raw samples to a print pixel."""
+        n = np.stack([er * ec, er * oc + orf * ec, orf * oc], axis=2)
+        return self._linear(self._camera(sums.reshape(bh, bw, 3), n))
 
     # -- 7: the glow ------------------------------------------------------
 
@@ -340,20 +430,115 @@ class Develop:
                 rgb[y, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
         return rgb
 
-    def picture(self, level: int = 2) -> np.ndarray:
-        """The print, RGB, `level` raw samples to a print pixel each way.
+    @staticmethod
+    def _filt(win, ys, xs, kern):
+        """`kern`, over the sites (`ys`, `xs`) of `win`.
 
-        `level=0` is the camera's own 720 x 480 screen print, which uses
-        frame.py's mapping (the crop scaled to the print) rather than a big
-        grid's integer division.
+        The window's own edge stands in for what is off it -- `x > 0 ? x - 1 : 0`
+        -- which is the rule the glow's own spreading uses, rather than reading
+        whatever the sensor has beside the picture: those columns and rows are
+        the masked ones the black level is measured from.
         """
-        if level == 0:
-            return self._picture_screen()
-        grid = self._grid(level)
-        bw, bh = grid[0], grid[1]
-        sums = self._sums(grid)
-        lin = self._expose(sums, *self._counts(grid), bw, bh)
+        h, w = win.shape
+        out = np.zeros((len(ys), len(xs)), dtype=np.float64)
+        for dy in range(-2, 3):
+            yy = np.clip(ys + dy, 0, h - 1)
+            for dx in range(-2, 3):
+                k = kern[dy + 2, dx + 2]
+                if k == 0:
+                    continue
+                out += k * win[np.ix_(yy, np.clip(xs + dx, 0, w - 1))]
+        out /= 8.0
+        return out
 
+    def _demosaic(self) -> np.ndarray:
+        """The picture area at one to one: red, green and blue at every site.
+
+        Nothing in mfilm interpolates, and its comment says why -- at two by two
+        "one of red, two of green, one of blue to a print pixel: nothing to
+        interpolate". At one to one a site holds one sample of one colour, and
+        the other two come from the sites around it.
+
+        So this is the one choice in the engine that is ours, and it is
+        Malvar, He and Cutler's linear filters: the green of a red or blue site
+        from a 5 x 5, and the red and blue of the sites that have neither from
+        the 5 x 5 that turns on whether the site's row is a red one or a blue
+        one. It is the paper's own table, not an approximation of it, and it is
+        linear, so it changes the *sampling* and nothing else: the exposure, the
+        vignette, the glow, the film's table and the grain that follow are the
+        same code at every size.
+        """
+        g = self.frame.geom
+        if g.portrait:
+            raise NotImplementedError("portrait frames: Full's geometry is not ported yet")
+        win = self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
+                             g.crop_l:g.crop_l + g.crop_w].astype(np.float64)
+        out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float64)
+        # a site's colour is ((y ^ rphase) & 1) + (x & 1): 0 red, 1 green twice
+        # over, 2 blue, the way the rest of the engine reads it
+        py0 = (g.crop_t ^ g.rphase) & 1
+        px0 = g.crop_l & 1
+        rows = np.arange(g.crop_h)
+        cols = np.arange(g.crop_w)
+        for py in (0, 1):
+            for px in (0, 1):
+                ys = rows[((py - py0) & 1)::2]
+                xs = cols[((px - px0) & 1)::2]
+                for ch, kern in _DEMOSAIC[py, px].items():
+                    if kern is None:
+                        val = win[np.ix_(ys, xs)]
+                    else:
+                        val = self._filt(win, ys, xs, kern)
+                    out[np.ix_(ys, xs, [ch])] = val[..., None]
+        return out
+
+    def _full_linear(self) -> np.ndarray:
+        """The picture area at one to one, through the exposure every other size
+        goes through.
+
+        The interpolated values are fractions of a sample, so they go in at 128
+        to the sample: `(v * 128) * (65536 // 128) >> 12` is `floor(v * 16)`,
+        which is exactly what the block path's own `(sum * (65536 // n)) >> 12`
+        gives a whole sum. Nothing else about the stage changes.
+        """
+        scale = 128
+        sums = np.floor(self._demosaic() * scale).astype(np.int64)
+        return self._linear(self._camera(sums, np.broadcast_to(np.int64(scale), sums.shape)))
+
+    def picture(self, size=Size.LARGE) -> np.ndarray:
+        """The print, RGB, at one of the four sizes.
+
+        `size` is a `Size`, its name, or its number. Small is the camera's own
+        720 x 480 screen print and uses frame.py's mapping (the crop scaled onto
+        that canvas) rather than a grid's integer division, so what comes back
+        is the picture's own columns inside it; the other three are exactly the
+        crop divided by the size's bin, and Full is the crop itself.
+        """
+        size = size_of(size)
+        bin = SIZE_BIN[size]
+        if bin == 0:
+            return self._picture_screen()
+        if bin == 1:
+            lin = self._full_linear()
+        else:
+            grid = self._grid(bin)
+            lin = self._expose(self._sums(grid), *self._counts(grid), grid[0], grid[1])
+        return self._apply(lin)
+
+    def print_size(self, size=Size.LARGE) -> tuple[int, int]:
+        """What `picture()` comes back as, without developing anything."""
+        g = self.frame.geom
+        bin = SIZE_BIN[size_of(size)]
+        if bin == 0:
+            return g.ow, 480
+        if bin == 1:
+            return g.crop_w, g.crop_h
+        return g.crop_w // bin, g.crop_h // bin
+
+    def _apply(self, lin: np.ndarray) -> np.ndarray:
+        """6, 7, 8 and 9 -- the vignette, the glow, the film's table and the
+        grain -- on a print of whatever size the exposure left behind."""
+        bh, bw = lin.shape[0], lin.shape[1]
         vig_x = _vignette(bw)
         vig_y = _vignette(bh)
         gx = fx = None
@@ -385,9 +570,9 @@ class Develop:
             gx, fx = gx[g.ox0:g.ox0 + w], fx[g.ox0:g.ox0 + w]
         return self._finish(lin, grow, gx, fx, _vignette(w), _vignette(480))
 
-    def save_jpeg(self, path, level: int = 2, quality: int = 92):
+    def save_jpeg(self, path, size=Size.LARGE, quality: int = 92):
         """The file mfilm writes: JPEG, quality 92, 4:2:0, sRGB."""
         from PIL import Image
-        rgb = self.picture(level)
+        rgb = self.picture(size)
         Image.fromarray(rgb, "RGB").save(path, "JPEG", quality=quality, subsampling=2)
         return rgb

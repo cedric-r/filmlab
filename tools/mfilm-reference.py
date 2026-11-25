@@ -13,7 +13,8 @@ the fork is strictly the more complete of the two for this purpose.
 There are two things to keep, and they come from different places:
 
 * **the arithmetic** — the pinned branch, built with mfilm's own `Makefile` into
-  `devtest`, which writes the *look-mixed* tables (`FOS_MIX=1`);
+  `devtest`, run once per print size, so mfilm's own **Medium** and **Large**
+  prints are both kept as oracles (`check-develop.py` holds each to its own);
 * **the colour** — mfilm's **release** asset `M-Film-<tag>-tables.zip`, which
   holds the 68 `LOOKnn.LUT` the card actually ships, baked from `.cube` files.
   Only upstream publishes releases, the fork does not. The sample frame is
@@ -39,6 +40,7 @@ import io
 import json
 import shutil
 import subprocess
+import tempfile
 import sys
 import urllib.request
 import zipfile
@@ -61,7 +63,8 @@ DEFAULTS = {
     "upstream": "https://github.com/HNGSeries/mfilm-canon-film-simulation.git",
     "raw": "ml-dev/films/sample/SAMPLE.CR2",
     "film": "portra400",
-    "env": {"FOS_SIZE": "2"},          # and FOS_LUT_DIR: the card's own tables
+    # FOS_SIZE is per pass (`_look_mixed`): devtest develops at one size a run
+    "env": {},                         # and FOS_LUT_DIR: the card's own tables
     # where the card's own tables come from; releases exist upstream only
     "release": {"repo": "https://github.com/HNGSeries/mfilm-canon-film-simulation",
                 "tag": "v0.2.4", "asset": "M-Film-0.2.4-tables.zip"},
@@ -181,7 +184,8 @@ def _look_mixed(m: dict, sim: Path):
     # the colour the camera and Darkrooms make. FOS_MIX would mix them from the
     # look, and for 63 of the 68 films that is a different picture.
     env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "FOS_LUT_DIR": str(SHIPPED), **m["env"]}
-    jpg = VERIFY / "portra400-large.jpg"
+    jpg = VERIFY / f"{m['film']}-large.jpg"
+    medium = VERIFY / f"{m['film']}-medium.jpg"
     fop = VERIFY / "portra400-screen.FOP"
     ppm = VERIFY / "portra400-screen.ppm"
     # FOS_DUMP_LIN/FOS_DUMP_CUT are the frame *before* the scanner and the film:
@@ -190,13 +194,28 @@ def _look_mixed(m: dict, sim: Path):
     # steps 1-4 are checked on their own, without the film in the way.
     lin = VERIFY / "portra400-lin.raw"
     cut = VERIFY / "portra400-cut.raw"
-    env["FOS_JPEG"] = str(jpg)
     env["FOS_DUMP_LIN"] = str(lin)
     env["FOS_DUMP_CUT"] = str(cut)
-    run([str(sim / "out" / "devtest"), "-f", m["film"], str(WORK / m["raw"]),
-         str(fop), str(ppm)], cwd=sim, env=env)
 
-    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)} for p in (jpg, fop, ppm, lin, cut)]
+    # devtest develops at one size a run -- FOS_SIZE 2 for Large, 1 for Medium --
+    # and the JPEG it writes is the *big* print in full colour, the only
+    # full-colour of a size mfilm ever puts on disk. The screen's print comes out
+    # of both runs and must come out the same: it is drawn from the frame alone,
+    # and the big print is made after it. (The .FOP and the .ppm below are its
+    # palette-quantised form, so they are pinned but are not a size's oracle.)
+    with tempfile.TemporaryDirectory() as tmp:
+        for size, target, ofop, oppm in (("2", jpg, fop, ppm),
+                                         ("1", medium, Path(tmp) / "m.FOP",
+                                          Path(tmp) / "m.ppm")):
+            env["FOS_SIZE"] = size
+            env["FOS_JPEG"] = str(target)
+            run([str(sim / "out" / "devtest"), "-f", m["film"], str(WORK / m["raw"]),
+                 str(ofop), str(oppm)], cwd=sim, env=env)
+            if ofop != fop and (sha256(ofop) != sha256(fop) or sha256(oppm) != sha256(ppm)):
+                raise SystemExit("the screen's print changed with the big print's size")
+
+    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)}
+                      for p in (jpg, medium, fop, ppm, lin, cut)]
     lut = sorted(MIXED.glob("*.LUT"))
     m["tables"] = {"count": len(lut), "digest": table_digest(lut)}
 

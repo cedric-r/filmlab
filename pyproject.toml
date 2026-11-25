@@ -8,7 +8,7 @@ license = "GPL-2.0-or-later"
 dependencies = ["PySide6>=6.6", "numpy", "Pillow", "rawpy", "tifffile"]
 
 [project.scripts]
-filmlab = "filmlab.app:main"
+filmlab = "filmlab.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]

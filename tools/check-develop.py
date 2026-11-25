@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The developed print, against mfilm's own — the check `DEVELOPING.md` sets.
+"""The developed print, at every size, against mfilm's own -- the check
+`DEVELOPING.md` sets.
 
 mfilm's own limit for "the same picture", from `ml-dev/DEVELOPING.md`:
 
@@ -7,24 +8,35 @@ mfilm's own limit for "the same picture", from `ml-dev/DEVELOPING.md`:
     block by block: plain dE2000, the mean and the worst block. The
     provisional limit is 1 on the mean and 3 at the worst block.
 
-This develops mfilm's own sample frame with Portra 400, at mfilm's own **Large**
-size (its pixels two by two, 2592 x 1728), and compares with the picture mfilm's
-own developer made from it. It cannot be byte-identical, and should not be: mfilm
-writes its JPEG with its own encoder, and so does this one. What is being checked
-is that the two are the same picture.
+**Small, Medium and Large are mfilm's own three sizes** and each is developed
+here against mfilm's own developer on mfilm's own sample frame: the screen's
+720 x 480 print, a third of the sensor each way, and half of it. They cannot be
+byte-identical, and should not be: mfilm writes its JPEG with its own encoder,
+and so does this one. What is checked is that the two are the same picture.
 
-Nothing here would be possible without the two things checked separately first —
+**Full -- one to one, every pixel of the RAW -- has no mfilm to be held to.**
+mfilm's camera cannot draw below two by two, so there is no oracle at that size,
+and the demosaic in front of the stages is our choice rather than mfilm's. What
+is checked is the only thing that can be: that Full is *the same frame* as
+Large, by the same measure mfilm's own note uses between its sizes -- Large
+against Medium is 0.34 and 1.67 there, Large against Small 0.62 and 3.16, and
+"a mean under about 0.3 cannot be asked of two pictures of different sizes". A
+demosaic that interpolated the wrong channels, or the wrong way round, would not
+come near those.
+
+Nothing here would be possible without the two things checked separately first --
 `check-raw.py` (the raw path, byte for byte) and `check-tables.py` (the tables,
 byte for byte). If those hold and this passes, the stages between them are right.
 
-    tools/check-develop.py
+    tools/check-develop.py                    # every size
+    tools/check-develop.py --size full        # one
+    tools/check-develop.py --keep /tmp/out    # and write ours out to look at
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -34,17 +46,86 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from filmlab.engine import Shipment, load_stocks                  # noqa: E402
-from filmlab.engine.develop import Develop                        # noqa: E402
-from filmlab.engine.frame import Frame                            # noqa: E402
-from filmlab.engine.measure import compare                        # noqa: E402
+from filmlab.engine import Shipment, load_stocks                    # noqa: E402
+from filmlab.engine.develop import SIZE_BIN, SIZE_NAMES, Develop, Size, size_of  # noqa: E402
+from filmlab.engine.frame import Frame                              # noqa: E402
+from filmlab.engine.measure import compare, compare_sizes           # noqa: E402
 
 VERIFY = ROOT / "verification"
 RAW = VERIFY / "mfilm" / "ml-dev" / "films" / "sample" / "SAMPLE.CR2"
-WANT = VERIFY / "portra400-large.jpg"
 FILM = "portra400"
-LEVEL = 2                       # mfilm's Large: the sensor's pixels two by two
-LIMIT = (1.0, 3.0)              # mean, worst block
+
+# mfilm's own limit, and its own cross-size figures (Large against Small), which
+# are the only band Full can be held to
+LIMIT = (1.0, 3.0)
+CROSS = (0.62, 3.16)
+
+# size -> (mfilm's own print, what the size is)
+ORACLES = {
+    Size.SMALL: ("portra400-screen.ppm", "the screen's print, 720 x 480"),
+    Size.MEDIUM: ("portra400-medium.jpg", "a third of the sensor each way"),
+    Size.LARGE: ("portra400-large.jpg", "half of it"),
+}
+
+# what is left after each size passes, said rather than left to be wondered at
+LEFTOVER = {
+    Size.SMALL: ("mfilm writes the screen's print only into its own palette of "
+                 "240 colours, so what is left here is the palette's quantising "
+                 "and not the arithmetic's"),
+    Size.MEDIUM: "the JPEG encoders, and the grain, which no two draws share",
+    Size.LARGE: "the JPEG encoders, and the grain, which no two draws share",
+}
+
+
+def check_one(dev, size, prints, keep) -> list[str]:
+    want_name, what = ORACLES[size]
+    rgb = prints[size]
+    print(f"  {SIZE_NAMES[size]}, {what}: {rgb.shape[1]}x{rgb.shape[0]}")
+    want = np.asarray(Image.open(VERIFY / want_name).convert("RGB"))
+    if size is Size.SMALL:
+        # mfilm's canvas is always the screen print's 720 wide; ours is the
+        # picture's own columns inside it
+        g = dev.frame.geom
+        want = want[:, g.ox0:g.ox0 + g.ow]
+    if rgb.shape != want.shape:
+        print(f"  DIFFERS  ours {rgb.shape}, mfilm's {want.shape}")
+        return [f"{SIZE_NAMES[size]} is a different size from mfilm's"]
+    mean, worst = compare(rgb, want, (30, 20))
+    ok = mean <= LIMIT[0] and worst <= LIMIT[1]
+    d = np.abs(rgb.astype(np.int32) - want.astype(np.int32))
+    print(f"  {'ok      ' if ok else 'DIFFERS '} dE2000 mean {mean:.3f}, "
+          f"worst block {worst:.3f}  (mfilm's limit: {LIMIT[0]:g} and {LIMIT[1]:g})")
+    print(f"           pixel difference max {d.max()}, mean {d.mean():.2f}, "
+          f"{LEFTOVER[size]}")
+    if keep:
+        out = Path(keep) / f"{FILM}-{SIZE_NAMES[size].lower()}.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=92, subsampling=2)
+        print(f"           wrote {out}")
+    return [] if ok else [f"{SIZE_NAMES[size]} is not mfilm's picture"]
+
+
+def check_full(dev, prints, keep) -> list[str]:
+    """Full against Large: the only thing Full can be held to."""
+    full = prints[Size.FULL]
+    print(f"  Full, one to one, every pixel: {full.shape[1]}x{full.shape[0]}")
+    if Size.LARGE not in prints:
+        prints[Size.LARGE] = dev.picture(Size.LARGE)
+    large = prints[Size.LARGE]
+    mean, worst = compare_sizes(full, large, (30, 20))
+    ok = mean <= CROSS[0] and worst <= CROSS[1]
+    print(f"  {'ok      ' if ok else 'DIFFERS '} against Large, both reduced to 30x20: "
+          f"dE2000 mean {mean:.3f}, worst {worst:.3f}")
+    print(f"           mfilm's own figures between its sizes: Large against Medium "
+          f"0.34 and 1.67, Large against Small {CROSS[0]:g} and {CROSS[1]:g}")
+    print("           so what is left is the enlargement itself -- the finer grain, "
+          "the glow's grid -- and not a demosaic gone wrong")
+    if keep:
+        out = Path(keep) / f"{FILM}-full.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(full, "RGB").save(out, "JPEG", quality=92, subsampling=2)
+        print(f"           wrote {out}")
+    return [] if ok else [f"Full is not the same frame as Large ({mean:.3f} vs {CROSS[0]:g})"]
 
 
 def main(argv=None) -> int:
@@ -52,57 +133,53 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--photo", default=str(RAW))
     ap.add_argument("--film", default=FILM)
-    ap.add_argument("--level", type=int, default=LEVEL)
-    ap.add_argument("--keep", help="write the print here instead of a temp file")
+    ap.add_argument("--size", default="all", help="a size (small, medium, large, full) or all")
+    ap.add_argument("--keep", help="write our prints into this directory")
     args = ap.parse_args(argv)
 
-    if not Path(args.photo).is_file() or not WANT.is_file():
-        print("  no sample frame or oracle — run tools/mfilm-reference.py sync")
+    if not Path(args.photo).is_file():
+        print("  no sample frame — run tools/mfilm-reference.py sync")
+        return 1
+    missing = [n for n, _ in ORACLES.values() if not (VERIFY / n).is_file()]
+    if missing:
+        print(f"  no oracle ({', '.join(missing)}) — run tools/mfilm-reference.py sync")
         return 1
 
-    t0 = time.perf_counter()
     frame = Frame(args.photo)
-    looks = {s.key: s for s in load_stocks()}
-    if args.film not in looks:
+    stocks = {s.key: s for s in load_stocks()}
+    if args.film not in stocks:
         raise SystemExit(f"no film {args.film}")
-    look = looks[args.film]
+    look = stocks[args.film]
     shipment = Shipment(VERIFY / "tables-shipped")
     dev = Develop(frame, look, shipment.of(look))
-    which = "the card's table" if look.key in shipment else "a table mixed from the look"
-    print(f"  {frame.name}, {look.name}, {which}")
+    print(f"  {frame.name}, {look.name}, "
+          f"{'the card’s table' if look.key in shipment else 'a table mixed from the look'}")
     print(f"  scanner key {dev.key:.4f}, {dev.ev_scanner:+.3f} EV, "
           f"film {look.ev:+.2f} EV -> mul {dev.mul}")
 
-    rgb = dev.picture(args.level)
-    elapsed = time.perf_counter() - t0
-    print(f"  developed {rgb.shape[1]}x{rgb.shape[0]} at level {args.level} in {elapsed:.1f}s")
+    wanted = list(Size) if args.size == "all" else [size_of(args.size)]
+    if Size.FULL in wanted and Size.LARGE not in wanted:
+        wanted.append(Size.LARGE)               # Full has nothing else to be held to
+    prints, failures = {}, []
+    for size in wanted:
+        t0 = time.perf_counter()
+        prints[size] = dev.picture(size)
+        print()
+        if size in ORACLES:
+            failures += check_one(dev, size, prints, args.keep)
+        else:
+            failures += check_full(dev, prints, args.keep)
+        print(f"           dev {SIZE_NAMES[size].lower()} at bin {SIZE_BIN[size]} "
+              f"in {time.perf_counter() - t0:.1f}s")
 
-    if args.keep:
-        out = Path(args.keep)
-    else:
-        out = Path(tempfile.mkdtemp()) / "mine.jpg"
-    Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=92, subsampling=2)
-    mine = np.asarray(Image.open(out).convert("RGB"))
-    want = np.asarray(Image.open(WANT).convert("RGB"))
-    if mine.shape != want.shape:
-        print(f"  DIFFERS  {mine.shape} against mfilm's {want.shape}")
+    print()
+    if failures:
+        print("the developed print is not mfilm's picture:")
+        for f in failures:
+            print(f"  - {f}")
         return 1
-
-    mean, worst = compare(mine, want, (30, 20))
-    ok = mean <= LIMIT[0] and worst <= LIMIT[1]
-    d = np.abs(mine.astype(np.int32) - want.astype(np.int32))
-    print(f"  {'ok      ' if ok else 'DIFFERS '} dE2000 mean {mean:.3f}, worst block {worst:.3f} "
-          f"(mfilm's limit: {LIMIT[0]:g} and {LIMIT[1]:g})")
-    print(f"  {'        '} pixel difference max {d.max()}, mean {d.mean():.2f}, "
-          f"from two different JPEG encoders")
-    if args.keep:
-        print(f"  wrote {out}")
-
-    if ok:
-        print("\nthe developed print is mfilm's picture")
-        return 0
-    print("\nthe developed print is not mfilm's picture")
-    return 1
+    print("the developed print is mfilm's picture, at every size mfilm has")
+    return 0
 
 
 if __name__ == "__main__":

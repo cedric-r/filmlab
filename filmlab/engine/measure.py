@@ -91,9 +91,21 @@ def blocks(rgb: np.ndarray, shape=(30, 20)) -> np.ndarray:
 
 
 def compare(a: np.ndarray, b: np.ndarray, shape=(30, 20)) -> tuple[float, float]:
-    """(mean, worst block) dE2000 between two prints, on a block reduction."""
+    """(mean, worst block) dE2000 between two prints of the same size."""
     if a.shape != b.shape:
         raise ValueError(f"the prints are different sizes: {a.shape} and {b.shape}")
+    return compare_sizes(a, b, shape)
+
+
+def compare_sizes(a: np.ndarray, b: np.ndarray, shape=(30, 20)) -> tuple[float, float]:
+    """(mean, worst block) dE2000 between prints of any two sizes.
+
+    Both are reduced to the same grid of blocks first, which is the only way two
+    sizes can be compared at all. What is left in the difference is what the size
+    itself changes -- the grain's clumps, the glow's grid, the enlargement --
+    and `DEVELOPING.md` puts a floor under it: "a mean under about 0.3 cannot be
+    asked of two pictures of different sizes".
+    """
     la = srgb_to_lab(blocks(a, shape))
     lb = srgb_to_lab(blocks(b, shape))
     d = de2000(la, lb)
