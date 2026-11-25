@@ -16,3 +16,4 @@ verification/tables-shipped/
 verification/*.FOP
 verification/*.ppm
 verification/*.raw
+verification/*.mine.jpg
