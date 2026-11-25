@@ -7,7 +7,10 @@ dist/
 probe.png
 shots/
 
-# mfilm's own outputs, kept as the reference an engine change is checked against
-# (regenerate with mfilm's devtest; see verification/README.md)
+# The engine reference: mfilm's own output, rebuilt by
+# `tools/mfilm-reference.py sync`. Only the pin and the developed frame are
+# committed; the rest is machine-only and every byte is reproducible from the pin.
+verification/mfilm/
 verification/tables/
 verification/*.FOP
+verification/*.ppm

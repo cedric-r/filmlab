@@ -24,10 +24,10 @@ engine is being ported against mfilm's own.
 ## The engine
 
 **mfilm's arithmetic, at full size.** The pipeline is the ten steps written
-down in mfilm's `ml-dev/DEVELOPING.md` and implemented in `ml-dev/filmos/fos_dev.c`:
-black/white level → the frame's own white balance → where the frame clips →
-camera colour to linear sRGB → the scanner's exposure → the vignette → halation
-→ the film's colour table → grain → the file.
+down in mfilm's `ml-dev/DEVELOPING.md` and implemented in
+`ml-dev/filmos/fos_dev.c`: black/white level → the frame's own white balance →
+where the frame clips → camera colour to linear sRGB → the scanner's exposure →
+the vignette → halation → the film's colour table → grain → the file.
 
 Two deliberate choices, both Cedric's:
 
@@ -40,16 +40,47 @@ Two deliberate choices, both Cedric's:
   every pixel of the RAW, 5184×3456, and that is what this develops. The
   stages are unchanged; only the enlargement factor is 1 instead of 2.
 
-### How the port is checked
+## Tracking mfilm
 
-Against mfilm's own developer, never against a description of it. See
-[`verification/`](verification/README.md): mfilm's `devtest` is built from its
-own source and its output is kept as the oracle.
+**The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not
+upstream `HNGSeries`.** Upstream *deletes* the branches the develop work lives
+on; the fork still holds them, while both `main`s are the same commit and every
+shared branch matches. The fork is therefore strictly the more complete of the
+two for this purpose. It is added as a remote named `mfilm`, for reading.
 
-- the film colour tables must come out **byte-for-byte** equal to the ones
-  `devtest -T` writes (`LOOKnn.LUT`, 8-byte header + 33³ × 3);
-- a developed frame is compared with the oracle's, in dE2000 on a 30 × 20 block
-  reduction — the check mfilm itself uses, *mean ≤ 1, worst block ≤ 3*.
+The engine is checked against mfilm's **own developer**, built from its source —
+never against a written description of it. `tools/mfilm-reference.py` pins one
+commit, builds that mfilm's `devtest`, regenerates the reference corpus into
+`verification/`, and records the hashes:
+
+```sh
+tools/mfilm-reference.py status   # has the branch moved since we pinned it?
+tools/mfilm-reference.py sync     # fetch the pin, build devtest, remake the corpus
+tools/mfilm-reference.py verify   # is the corpus the corpus we pinned?
+```
+
+`verification/reference.json` is the pin: repository, branch, commit, and the
+sha256 of every artifact, the 68 tables included. Only the developed frame
+(`portra400-large.jpg`) is committed besides it, because that one is worth
+looking at; the rest is machine-only and `sync` rebuilds every byte of it.
+
+## Checks
+
+```sh
+./.venv/bin/python tools/smoke.py
+```
+
+Every screen renders headless, and the engine reference still matches its pin.
+Run it before a commit; there is no test framework here yet and this is not
+trying to become one.
+
+### What the engine must satisfy
+
+- the 68 film colour tables come out **byte-for-byte** equal to the ones
+  `devtest -T` writes (`LOOKnn.LUT`: `"FOL1"` + uint32 look-hash + 33³ × 3 bytes,
+  indexed by Cineon code, 107,819 bytes each);
+- a developed frame matches the oracle's in **dE2000 on a 30 × 20 block
+  reduction** — mfilm's own check, *mean ≤ 1, worst block ≤ 3*.
 
 ## Running
 
@@ -65,6 +96,18 @@ Development flags:
 ./.venv/bin/filmlab --demo                          # made-up rolls, for the screens
 ./.venv/bin/filmlab --shot out.png --screen rolls   # render a screen to a PNG, headless
 ```
+
+## Layout
+
+| | |
+|---|---|
+| `filmlab/theme.py` | the design system: Darkrooms' palette, type and rules |
+| `filmlab/widgets/` | the drawn parts — canisters, filmstrips, the camera, the tick |
+| `filmlab/screens/` | one module per screen |
+| `filmlab/model.py` | what the screens show |
+| `filmlab/demo.py` | made-up rolls, for the screens with no card present |
+| `tools/` | the reference tracker and the checks |
+| `verification/` | mfilm's own output, kept as the oracle |
 
 ## Licence
 

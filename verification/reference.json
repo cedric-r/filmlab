@@ -1,0 +1,31 @@
+{
+  "repo": "https://github.com/cedric-r/mfilm-canon-film-simulation.git",
+  "branch": "darkroom-grain-size",
+  "upstream": "https://github.com/HNGSeries/mfilm-canon-film-simulation.git",
+  "raw": "ml-dev/films/sample/SAMPLE.CR2",
+  "film": "portra400",
+  "env": {
+    "FOS_MIX": "1",
+    "FOS_SIZE": "2"
+  },
+  "artifacts": [
+    {
+      "name": "portra400-large.jpg",
+      "sha256": "d1d6a7e3d642dc01513d4f8e34fb2c3cb241b59b61c4a149179d940efcc959e8"
+    },
+    {
+      "name": "portra400-screen.FOP",
+      "sha256": "9d53707c9601c6132e285938c779ddd2228d73075622d77616ec5cc2eb9409c8"
+    },
+    {
+      "name": "portra400-screen.ppm",
+      "sha256": "789b1053f3900e670b15b7599c8a057683f760e3dc29d21f107b7a94f2962190"
+    }
+  ],
+  "tables": {
+    "count": 68,
+    "digest": "4b14909abedfbc33f8edb49a70ded2671e87809b808813925897aa49e5aa1577"
+  },
+  "commit": "04353b913759826031fcf57065ee4489aa9b9f7d",
+  "commit_date": "2026-11-25"
+}
