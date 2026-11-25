@@ -20,7 +20,8 @@ mfilm's own.
 - [x] the shell: header, routes, a screen stack
 - [x] **Connect** and **Film rolls**
 - [x] **the engine's colour**: Cineon, the look model, and the 33³ table —
-      **68/68 films byte-for-byte against mfilm's own**
+      **68/68 films byte-for-byte against mfilm's own** — and the 68 tables the
+      card actually ships, read, hash-checked and ready to develop with
 - [ ] the engine's raw path and the ten stages, at full size
 - [ ] **Develop**, **Developing**, **Lights on**, **Choose a film**
 
@@ -47,6 +48,15 @@ Everything is **float32**, because mfilm works in `float`. This is not
 fussiness: the look model's hue sigma came out one ulp different when computed
 in double and rounded once, and that single ulp moved a byte of a table.
 
+**Two table sets, and they are not the same colour.** mfilm has a table mixed
+from each film's look, and the tables the card actually ships, baked from
+`.cube` files. **63 of the 68 films take their colour from the baked table**, so
+for all but five the look-mixed one is a different picture. filmlab develops
+with the shipped set and falls back to mixing from the look, which is what the
+camera does the first time it meets a film whose table is not on the card. The
+shipped tables come from mfilm's release asset, checked against its own
+`SHA256SUMS`; the arithmetic comes from the pinned branch.
+
 ### What is built
 
 | | |
@@ -55,6 +65,7 @@ in double and rounded once, and that single ulp moved a byte of a table.
 | `engine/look.py` | `fos_film_color`: the logistic curve, the saturation move, the selective hue shifts; and the look as mfilm packs it, with its hash |
 | `engine/table.py` | the 33³ table, the `FOL1` file, and the tetrahedral lookup |
 | `engine/stocks.json` | the 68 films, **imported from mfilm**, not retyped (`tools/import-stocks.py`) |
+| `engine/table.py` `Shipment` | the 68 tables the card ships, by film key, each checked against its look's hash; falls back to mixing when a table is missing |
 
 ### How it is checked
 
@@ -62,12 +73,14 @@ Against mfilm's own developer, never against a description of it. `tools/mfilm-r
 pins one commit, builds that mfilm's `devtest`, and keeps its output in
 `verification/`.
 
-- **the film tables**, byte for byte against the 68 `LOOKnn.LUT` mfilm writes.
-  Exact is achievable because the header carries an FNV-1a hash over the look's
-  own bytes. Where a byte does differ, `tools/check-tables.py` recomputes that
-  grid point in **float64** — a second implementation — and requires it to be a
-  rounding knife-edge on which ours is the exact answer. Today: 68/68, one such
-  byte in 737,152, on `cinestill800t`, where the exact value is 12.0000000.
+- **the film tables**, in two parts. Ours against the 68 look-mixed
+  `LOOKnn.LUT`: **68/68 byte for byte**. The single difference in 737,152 is
+  explained rather than tolerated — `tools/check-tables.py` recomputes that grid
+  point in **float64**, a second implementation, and requires it to be a rounding
+  knife-edge on which ours is the exact answer (`cinestill800t`, exact value
+  12.0000000). And the 68 shipped tables' header hashes against the looks we
+  imported: **68/68**, which is what proves `stocks.json` carries mfilm's own
+  numbers rather than a retyping of them.
 - **a developed frame**, next, by dE2000 on a 30 × 20 block reduction — mfilm's
   own check, *mean ≤ 1, worst block ≤ 3*.
 

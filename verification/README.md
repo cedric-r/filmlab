@@ -1,88 +1,94 @@
 # verification
 
-mfilm's own developer, kept here as the **oracle**: the Python engine in
-`filmlab/engine` is checked against it, never against a written description of it.
+mfilm's own output, kept here as the **oracle**: the Python engine in
+`filmlab/engine` is checked against it, never against a written description of
+it.
 
-Nothing in this directory is ours. `tables/` is mfilm's, `*.jpg`/`*.ppm`/`*.FOP`
-are mfilm's developer's output.
+Nothing in this directory is ours. The tables are mfilm's, the JPEG and PPM are
+mfilm's developer's output.
 
-## Where it came from
+## There are two table sets, and they are not the same colour
 
-**`cedric-r/mfilm-canon-film-simulation`, branch `darkroom-grain-size` at
-`04353b9`** (2026-11-25) — *not* upstream `main`, because the fork holds develop
-work upstream no longer has. See "Which form of mfilm" below.
+This is the thing to know before touching the colour.
+
+| | |
+|---|---|
+| `tables/` | **look-mixed** — what `devtest -T` writes, which is the analytic model in `look.py` |
+| `tables-shipped/` | **the card's own** — the 68 `LOOKnn.LUT` from mfilm's **release asset**, baked from `.cube` files |
+
+**63 of the 68 films take their colour from a baked LUT**, so for all but five
+the look-mixed table is a different picture. The five that are look-mixed are
+`cinestill400t`, `hp5`, `superia400`, `trix400` and `velvia50`. `filmlab.engine.Shipment`
+develops with the shipped set and falls back to mixing from the look — which is
+what the camera does the first time it meets a film whose table is not on the card.
+
+The look hash in every shipped table's header is the hash of the *look*, not of
+the payload, so all 68 still agree with `stocks.json` — which is how the import
+of mfilm's numbers is checked against the card's real data rather than against
+itself.
+
+## Files
 
 | file | what |
 |---|---|
 | `portra400-large.jpg` | `SAMPLE.CR2` with Portra 400, full colour, 2592×1728 |
 | `portra400-screen.ppm` | the same frame's 720×480 print, as the screen shows it |
 | `portra400-screen.FOP` | the same print in the camera's own format |
-| `tables/LOOKnn.LUT` | **all 68 films' colour tables**, as the card carries them |
+| `tables/LOOKnn.LUT` | the 68 look-mixed tables |
+| `tables-shipped/LOOKnn.LUT` | the 68 tables the card ships |
+| `reference.json` | the pin: repositories, branch, commit, release, and a sha256 for everything |
 
 `LOOKnn.LUT` is `"FOL1"` + a little-endian uint32 look-hash + 33³ × 3 bytes of
-`RGB`, in that order: the table is indexed by **Cineon code** and yields display
-sRGB. 107,819 bytes each. It is byte-for-byte what the engine must build, which
-makes it the tightest check available — an off-by-one rounding shows up at once.
+RGB, in that order: indexed by **Cineon code**, yielding display sRGB. 107,819
+bytes each. Exact equality is therefore possible and is what is required.
 
 `SAMPLE.CR2` is mfilm's own: 5280×3528 raw, picture 5184×3456, orientation 1,
 ships at `ml-dev/films/sample/SAMPLE.CR2`.
 
-## Which form of mfilm
+## Where it comes from, and which mfilm
 
-The fork is not a divergent line: `main` is identical in both
-(`51fea4e`), and **every branch the two share is at the same commit**. What the
-fork adds is branches **upstream has since deleted**:
+**The arithmetic is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`,
+branch `darkroom-grain-size` at `04353b9`** (2026-11-25) — not upstream `main`,
+because the fork holds develop work upstream has deleted. **The colour is
+upstream's release `v0.2.4`**, asset `M-Film-0.2.4-tables.zip`, because that is
+where releases are published; the fork has none.
+
+The fork is not a divergent line: `main` is identical in both (`51fea4e`) and
+every branch the two share is at the same commit. What the fork adds is branches
+upstream has since dropped:
 
 | branch | tip | what |
 |---|---|---|
-| `darkroom-grain-size` | `04353b9` | the newest develop arithmetic: grain strength falls with print width below Darkrooms' smallest print (`grain_resolve`). Changes `fos_dev.c` (+75), `fos_dev.h`, `sim/graintest.c`, and **`DEVELOPING.md`** |
+| `darkroom-grain-size` | `04353b9` | grain strength falls with print width below Darkrooms' smallest print (`grain_resolve`); changes `fos_dev.c`, `fos_dev.h`, `sim/graintest.c` and **`DEVELOPING.md`** |
 | `grain-resolve` | `03ab79c` | the earlier pass at the same thing (#104, #186, #188) |
-| `review-fixes` | `76472e1` | the grain strength from one expression (#104/#188); the font loader checks a glyph's runs |
-| `roll096-log` | `265155c` | a 6D roll 96 log, three builds (#197) — a record, not engine |
-| `darkroom-grain`, `darkroom-grain-plate`, `darkroom-plate-review` | `ea97d5d0`, `0d99b521` | the grain texture-plate line |
+| `review-fixes` | `76472e1` | the grain strength from one expression; the font loader checks a glyph's runs |
+| `roll096-log` | `265155c` | a 6D roll 96 log (#197) — a record, not engine |
+| `darkroom-grain`, `darkroom-grain-plate`, `darkroom-plate-review` | `ea97d5d0`, `0d99b521` | the texture-plate line |
 
-### What it changes, measured
+At **Large and above** — which includes the full-size development filmlab does —
+the grain change makes no difference: the Large JPEG is byte-identical between
+upstream `main` and the fork branch. It is felt **below** Darkrooms' smallest
+print: the camera's 720×480 screen print differs (max 80, mean 3.19). The rule
+is in the port anyway, because contact sheets and thumbnails are below it.
 
-Same oracle built from both, same frame, same film:
+**`78cb4a2` of that branch does not compile** — `fos_dev.c:2911` opens a block
+comment and never closes it, swallowing the rest of `finish()` and `make_thumb()`,
+so the compiler reports `invalid storage class for function` from line 2918.
+`04353b9` closed it. If a checkout of this branch will not build, that is why.
 
-| | upstream `main` | fork `darkroom-grain-size` | |
-|---|---|---|---|
-| the 68 film tables | — | — | **identical** (0 of 68 differ) |
-| Portra 400, Large 2592×1728 JPEG | `d1d6a7e3d642dc01` | `d1d6a7e3d642dc01` | **byte-identical** |
-| Portra 400, 720×480 screen print | `91ac95eab0879ef2` | `789b1053f3900e67` | differs: max 80, mean 3.19, 248,212 pixels |
-
-So at **Large and above** — which includes the full-size development filmlab
-does — the two are the same picture. The change is felt **below** Darkrooms'
-smallest print, i.e. on the camera's own 720×480 screen print and its Medium
-print, and on anything filmlab draws smaller: contact sheets, thumbnails. The
-rule has to be in the port regardless, because those are things we draw.
-
-**`78cb4a2` of the same branch does not compile** — `fos_dev.c:2911` opens a
-block comment and never closes it, swallowing the rest of `finish()` and
-`make_thumb()`, so the compiler reports `invalid storage class for function`
-from line 2918. `04353b9` closed it. If a checkout of this branch will not
-build, that is why.
-
-## Rebuilding the oracle
+## Rebuilding
 
 ```sh
-git clone --depth 1 --branch darkroom-grain-size \
-    https://github.com/cedric-r/mfilm-canon-film-simulation.git mfilm
-cd mfilm/ml-dev/filmos/sim
-make out/devtest                       # mfilm's own Makefile
-
-./out/devtest -T ../../reference/tables
-
-FOS_MIX=1 FOS_SIZE=2 FOS_JPEG=reference/portra400-large.jpg \
-  ./out/devtest -f portra400 ../../films/sample/SAMPLE.CR2 \
-                reference/portra400-screen.FOP reference/portra400-screen.ppm
+tools/mfilm-reference.py sync     # fetch, build, download, and re-pin
+tools/mfilm-reference.py verify   # is what is on disk what we pinned?
 ```
 
-`FOS_SIZE=2` is the camera's largest print, **Large**, half the sensor each way.
-Darkrooms' own *Full size* is the whole sensor, 5184×3456, and is what filmlab
-develops: the same stages with the enlargement factor at 1 instead of 2.
+`sync` does all of it: the fork's commit, mfilm's `Makefile`, `devtest`, the
+sample frame, and the release asset (whose own `SHA256SUMS` is checked before
+anything is kept). `FOS_SIZE=2` is the camera's largest print, **Large**, half
+the sensor each way; Darkrooms' own *Full size* is the whole sensor, 5184×3456,
+which is what filmlab develops — the same stages with the enlargement factor at
+1 instead of 2.
 
-`FOS_MIX=1` mixes each film's table from its **look** (the analytic model in
-`fos_film_color`) instead of a table baked from a `.cube`. The card ships the
-`.cube`-baked ones; both are allowed, and they are different colours for the
-same film.
+`FOS_MIX=1` is what mixes a table from the look instead of reading a baked one.
+Both are mfilm's, and they are different colours.

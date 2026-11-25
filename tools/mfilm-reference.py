@@ -10,9 +10,20 @@ branches the develop work lives on; `cedric-r/mfilm-canon-film-simulation` still
 holds them. Both `main`s are the same commit and every shared branch matches, so
 the fork is strictly the more complete of the two for this purpose.
 
+There are two things to keep, and they come from different places:
+
+* **the arithmetic** — the pinned branch, built with mfilm's own `Makefile` into
+  `devtest`, which writes the *look-mixed* tables (`FOS_MIX=1`);
+* **the colour** — mfilm's **release** asset `M-Film-<tag>-tables.zip`, which
+  holds the 68 `LOOKnn.LUT` the card actually ships, baked from `.cube` files.
+  Only upstream publishes releases, the fork does not.
+
+Both matter, and they are not the same tables: the look-mixed ones are the right
+colour for only five films, and the shipped ones are the real colour.
+
     tools/mfilm-reference.py status          # has the branch moved since we pinned it?
-    tools/mfilm-reference.py sync            # fetch the pin, build devtest, remake the corpus
-    tools/mfilm-reference.py verify          # is the corpus on disk the corpus we pinned?
+    tools/mfilm-reference.py sync            # fetch the pin, build devtest, remake both sets
+    tools/mfilm-reference.py verify          # is what is on disk what we pinned?
 
 `sync` needs a C compiler and the network; `verify` needs neither, and is what
 runs before a commit. Nothing here is committed except `reference.json`.
@@ -22,16 +33,23 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import shutil
 import subprocess
 import sys
+import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
 VERIFY = ROOT / "verification"
 MANIFEST = VERIFY / "reference.json"
-WORK = VERIFY / "mfilm"                       # the checkout; not committed
+WORK = VERIFY / "mfilm"                    # the checkout; not committed
+MIXED = VERIFY / "tables"                  # devtest -T; not committed
+SHIPPED = VERIFY / "tables-shipped"        # the release asset; not committed
 
 # --- what is pinned (rewritten by `sync`) ---------------------------------
 
@@ -42,8 +60,12 @@ DEFAULTS = {
     "raw": "ml-dev/films/sample/SAMPLE.CR2",
     "film": "portra400",
     "env": {"FOS_MIX": "1", "FOS_SIZE": "2"},
+    # where the card's own tables come from; releases exist upstream only
+    "release": {"repo": "https://github.com/HNGSeries/mfilm-canon-film-simulation",
+                "tag": "v0.2.4", "asset": "M-Film-0.2.4-tables.zip"},
     "artifacts": [],
     "tables": {},
+    "shipped": {},
 }
 
 
@@ -57,6 +79,16 @@ def run(cmd, cwd=None, env=None, check=True, quiet=False):
     return p
 
 
+def download(url: str) -> bytes:
+    """curl if it is there (Python's certificates are a common trap), else urllib."""
+    if shutil.which("curl"):
+        p = subprocess.run(["curl", "-fsSL", url], capture_output=True)
+        if p.returncode == 0:
+            return p.stdout
+    with urllib.request.urlopen(url) as resp:
+        return resp.read()
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -66,7 +98,7 @@ def sha256(path: Path) -> str:
 
 
 def table_digest(tables: list[Path]) -> str:
-    """One digest over the whole set, name and contents both."""
+    """One digest over a whole set, name and contents both."""
     h = hashlib.sha256()
     for p in sorted(tables, key=lambda p: p.name):
         h.update(p.name.encode())
@@ -103,24 +135,22 @@ def cmd_status(args):
     tip = branch_tip(m["repo"], m["branch"])
     if tip is None:
         print("tip    : (could not reach the fork — offline, or the branch is gone)")
-        return 0
-    if tip == m.get("commit"):
+    elif tip == m.get("commit"):
         print(f"tip    : {tip[:10]}  — unchanged")
-        return 0
-    print(f"tip    : {tip[:10]}  — MOVED. Re-read the develop spec before syncing:")
-    print("         git log --oneline %s..%s -- ml-dev/DEVELOPING.md ml-dev/filmos/fos_dev.c"
-          % (m.get("commit", "")[:10], tip[:10]))
-    return 1
+    else:
+        print(f"tip    : {tip[:10]}  — MOVED. Re-read the develop spec before syncing:")
+        print(f"         git log --oneline {m.get('commit', '')[:10]}..{tip[:10]} "
+              f"-- ml-dev/DEVELOPING.md ml-dev/filmos/fos_dev.c")
+    rel = m.get("release", {})
+    shipped = m.get("shipped", {})
+    if shipped:
+        print(f"tables : {shipped.get('count')} shipped from {rel.get('tag')} "
+              f"({rel.get('asset')})")
+    return 0
 
 
-def cmd_sync(args):
-    m = dict(DEFAULTS)
-    commit = args.commit or branch_tip(DEFAULTS["repo"], DEFAULTS["branch"])
-    if not commit:
-        raise SystemExit("could not resolve the branch tip; pass --commit")
-    m["commit"] = commit
-    ref = args.ref or commit
-
+def _fetch_tree(m: dict, ref: str):
+    """The pinned checkout, in WORK."""
     print(f"fetching {m['repo']} {ref}")
     if WORK.exists():
         shutil.rmtree(WORK)
@@ -129,36 +159,94 @@ def cmd_sync(args):
     run(["git", "-C", str(WORK), "remote", "add", "origin", m["repo"]])
     run(["git", "-C", str(WORK), "fetch", "-q", "--depth", "1", "origin", ref])
     run(["git", "-C", str(WORK), "checkout", "-q", "FETCH_HEAD"])
-    m["commit_date"] = run(
-        ["git", "-C", str(WORK), "log", "-1", "--format=%ad", "--date=short"],
-        quiet=True).stdout.strip()
+    m["commit_date"] = run(["git", "-C", str(WORK), "log", "-1", "--format=%ad", "--date=short"],
+                           quiet=True).stdout.strip()
+    return WORK / "ml-dev" / "filmos" / "sim"
 
-    sim = WORK / "ml-dev" / "filmos" / "sim"
+
+def _look_mixed(m: dict, sim: Path):
+    """`devtest -T`: the look-mixed tables, and the sample frame."""
     print("building mfilm's own devtest")
     run(["make", "out/devtest"], cwd=sim)
 
-    print("regenerating the corpus")
-    tables = VERIFY / "tables"
-    tables.mkdir(parents=True, exist_ok=True)
-    for old in tables.glob("*.LUT"):
-        old.unlink()
-    run([str(sim / "out" / "devtest"), "-T", str(tables)], cwd=sim, quiet=True)
+    print("regenerating the look-mixed tables and the sample frame")
+    if MIXED.exists():
+        shutil.rmtree(MIXED)
+    MIXED.mkdir(parents=True)
+    run([str(sim / "out" / "devtest"), "-T", str(MIXED)], cwd=sim, quiet=True)
 
     env = {"PATH": "/usr/bin:/bin:/usr/local/bin", **m["env"]}
     jpg = VERIFY / "portra400-large.jpg"
     fop = VERIFY / "portra400-screen.FOP"
     ppm = VERIFY / "portra400-screen.ppm"
-    env = {**env, "FOS_JPEG": str(jpg)}
-    run([str(sim / "out" / "devtest"), "-f", m["film"],
-         str(WORK / m["raw"]), str(fop), str(ppm)], cwd=sim, env=env)
+    env["FOS_JPEG"] = str(jpg)
+    run([str(sim / "out" / "devtest"), "-f", m["film"], str(WORK / m["raw"]),
+         str(fop), str(ppm)], cwd=sim, env=env)
 
-    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)}
-                      for p in (jpg, fop, ppm)]
-    lut = sorted(tables.glob("*.LUT"))
+    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)} for p in (jpg, fop, ppm)]
+    lut = sorted(MIXED.glob("*.LUT"))
     m["tables"] = {"count": len(lut), "digest": table_digest(lut)}
-    MANIFEST.write_text(json.dumps(m, indent=2, sort_keys=False) + "\n")
+
+
+def _shipped_tables(m: dict):
+    """The release asset: the 68 tables the card actually ships."""
+    rel = m["release"]
+    url = f"{rel['repo']}/releases/download/{rel['tag']}/{rel['asset']}"
+    print(f"downloading the shipped tables: {rel['tag']}/{rel['asset']}")
+    blob = download(url)
+    rel["sha256"] = hashlib.sha256(blob).hexdigest()
+
+    if SHIPPED.exists():
+        shutil.rmtree(SHIPPED)
+    SHIPPED.mkdir(parents=True)
+    verified = 0
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        names = z.namelist()
+        for name in names:
+            if name.upper().endswith(".LUT"):
+                (SHIPPED / Path(name).name).write_bytes(z.read(name))
+        # the asset carries its own SHA256SUMS, and we believe it only after checking
+        if "SHA256SUMS" in names:
+            for line in z.read("SHA256SUMS").decode().splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                want, name = line.split(None, 1)
+                p = SHIPPED / Path(name.lstrip("*")).name
+                if p.is_file() and sha256(p) == want:
+                    verified += 1
+    rel["sha256sums_verified"] = verified
+
+    luts = sorted(SHIPPED.glob("*.LUT"))
+    m["shipped"] = {"count": len(luts), "digest": table_digest(luts)}
+    print(f"  {len(luts)} tables -> {SHIPPED.relative_to(ROOT)}, "
+          f"{verified} checked against the asset's own SHA256SUMS")
+
+
+def cmd_sync(args):
+    m = dict(DEFAULTS)
+    commit = args.commit or branch_tip(DEFAULTS["repo"], DEFAULTS["branch"])
+    if not commit:
+        raise SystemExit("could not resolve the branch tip; pass --commit")
+    m["commit"] = commit
+    sim = _fetch_tree(m, args.ref or commit)
+    _look_mixed(m, sim)
+    _shipped_tables(m)
+    MANIFEST.write_text(json.dumps(m, indent=2) + "\n")
     print(f"wrote {MANIFEST.relative_to(ROOT)}")
     return cmd_verify(args)
+
+
+def _check(name: str, files: list[Path], want: dict) -> int:
+    if len(files) != want.get("count"):
+        print(f"  CHANGED  {name}: {len(files)} on disk, {want.get('count')} pinned")
+        return 1
+    digest = table_digest(files)
+    if digest != want.get("digest"):
+        print(f"  CHANGED  {name}: the set differs from the pin")
+        return 1
+    print(f"  ok       {name}: {len(files)} files, digest {digest[:16]}")
+    return 0
 
 
 def cmd_verify(args):
@@ -173,30 +261,14 @@ def cmd_verify(args):
             bad += 1
             continue
         got = sha256(p)
-        ok = got == art["sha256"]
-        print(f"  {'ok      ' if ok else 'CHANGED '} {art['name']}  {got[:16]}")
-        bad += 0 if ok else 1
-
-    tables = sorted((VERIFY / "tables").glob("*.LUT"))
-    want = m.get("tables", {})
-    if len(tables) != want.get("count"):
-        print(f"  CHANGED  tables: {len(tables)} on disk, {want.get('count')} pinned")
-        bad += 1
-    elif table_digest(tables) != want.get("digest"):
-        print("  CHANGED  tables: the set differs from the pin")
-        bad += 1
-    else:
-        print(f"  ok       tables: {len(tables)} files, digest {want['digest'][:16]}")
-
-    print(f"\n{m['branch']} @ {m['commit'][:10]} — "
+        print(f"  {'ok      ' if got == art['sha256'] else 'CHANGED '} {art['name']}  {got[:16]}")
+        bad += got != art["sha256"]
+    bad += _check("look-mixed tables", sorted(MIXED.glob("*.LUT")), m.get("tables", {}))
+    if m.get("shipped"):
+        bad += _check("shipped tables", sorted(SHIPPED.glob("*.LUT")), m["shipped"])
+    print(f"\n{m['branch']} @ {m['commit'][:10]}, release {m.get('release', {}).get('tag')} — "
           f"{'verified' if not bad else str(bad) + ' problem(s)'}")
     return 1 if bad else 0
-
-
-def cmd_where(args):
-    """Where the checkout is, for another tool to use."""
-    print(WORK)
-    return 0
 
 
 def main(argv=None):
@@ -204,14 +276,12 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="has the fork's branch moved since we pinned it?")
-    s = sub.add_parser("sync", help="fetch the pin, build devtest, remake the corpus")
+    s = sub.add_parser("sync", help="fetch the pin, build devtest, remake both table sets")
     s.add_argument("--commit", help="a commit to pin instead of the branch tip")
     s.add_argument("--ref", help="what to fetch (defaults to the commit)")
-    sub.add_parser("verify", help="is the corpus the corpus we pinned?")
-    sub.add_parser("where", help="print the checkout path")
+    sub.add_parser("verify", help="is what is on disk what we pinned?")
     args = ap.parse_args(argv)
-    return {"status": cmd_status, "sync": cmd_sync,
-            "verify": cmd_verify, "where": cmd_where}[args.cmd](args)
+    return {"status": cmd_status, "sync": cmd_sync, "verify": cmd_verify}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@ print is *Large*, half the sensor each way, and this develops every pixel.
 
 from .cineon import BLACK, GRID, LOOK_MODEL, decode, encode
 from .look import Look, film_color, load_stocks
-from .table import Table, build_table, fol_bytes, fol_header
+from .table import Shipment, Table, build_table, fol_bytes, fol_header
 
 __all__ = ["BLACK", "GRID", "LOOK_MODEL", "decode", "encode",
            "Look", "film_color", "load_stocks",
-           "Table", "build_table", "fol_bytes", "fol_header"]
+           "Shipment", "Table", "build_table", "fol_bytes", "fol_header"]

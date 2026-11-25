@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from . import cineon
-from .look import Look, film_color
+from .look import Look, film_color, load_stocks
 
 GRID = cineon.GRID
 NGRID = cineon.NGRID
@@ -108,6 +108,8 @@ class Table:
     def __init__(self, payload: bytes, look_hash: int | None = None):
         if len(payload) != NGRID * 3:
             raise ValueError("a table is 33^3 x 3 bytes")
+        #: the bytes as they came, so a table can be compared or written back
+        self.payload = payload
         self.lut = np.frombuffer(payload, dtype=np.uint8).reshape(NGRID, 3).astype(np.int32)
         self.look_hash = look_hash
 
@@ -140,3 +142,41 @@ class Table:
                + self.lut[base + _RGB] * w3[..., None]
                + 128) >> 8
         return out.astype(np.float32)
+
+class Shipment:
+    """The tables as the card ships them: `LOOKnn.LUT`, by film key.
+
+    These are **not** the look-mixed ones. 63 of the 68 films take their colour
+    from a `.cube` baked into the table, and that is the colour the camera and
+    Darkrooms use; mixing from the look would give a different picture for all
+    of them. So this is the set the engine develops with when it is there.
+
+    Every table is checked against its film's look hash on the way in, so a
+    table from another build is refused rather than quietly used for a picture.
+    """
+
+    def __init__(self, directory, stocks=None):
+        self.dir = Path(directory)
+        self.by_key: dict[str, Table] = {}
+        self.missing: list[str] = []
+        for i, look in enumerate(stocks if stocks is not None else load_stocks()):
+            path = self.dir / f"LOOK{i:02d}.LUT"
+            if path.is_file():
+                self.by_key[look.key] = Table.load(path, look)
+            else:
+                self.missing.append(look.key)
+
+    def __len__(self) -> int:
+        return len(self.by_key)
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.by_key
+
+    def of(self, look: Look) -> Table:
+        """The film's table: the card's if we have it, else mixed from its look.
+
+        Mixing is not an invention -- it is what the camera does the first time
+        it sees a film whose table is not on the card.
+        """
+        table = self.by_key.get(look.key)
+        return table if table is not None else Table.mixed(look)

@@ -8,6 +8,13 @@
     "FOS_MIX": "1",
     "FOS_SIZE": "2"
   },
+  "release": {
+    "repo": "https://github.com/HNGSeries/mfilm-canon-film-simulation",
+    "tag": "v0.2.4",
+    "asset": "M-Film-0.2.4-tables.zip",
+    "sha256": "f593c26d9493b4bc31f53deedfbf80016bb79d2907a8f0e202ab0f780e0eff68",
+    "sha256sums_verified": 68
+  },
   "artifacts": [
     {
       "name": "portra400-large.jpg",
@@ -25,6 +32,10 @@
   "tables": {
     "count": 68,
     "digest": "4b14909abedfbc33f8edb49a70ded2671e87809b808813925897aa49e5aa1577"
+  },
+  "shipped": {
+    "count": 68,
+    "digest": "8181eb298122e5c16fa00e296234a7ae0ec91b349862b709e40a6d375ca6e905"
   },
   "commit": "04353b913759826031fcf57065ee4489aa9b9f7d",
   "commit_date": "2026-11-25"

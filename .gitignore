@@ -12,5 +12,6 @@ shots/
 # committed; the rest is machine-only and every byte is reproducible from the pin.
 verification/mfilm/
 verification/tables/
+verification/tables-shipped/
 verification/*.FOP
 verification/*.ppm

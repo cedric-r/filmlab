@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
-"""Every film's colour table, byte for byte against mfilm's own.
+"""The film colour, against mfilm's own — both of its table sets.
 
-mfilm makes 68 `LOOKnn.LUT` with `devtest -T` (`fos_dev_table`: each mixed from
-its film's look). This builds ours the same way and compares.
+There are two sets, and they are not the same colour:
+
+* **`verification/tables/`** — the *look-mixed* tables, what `devtest -T` writes
+  and what the camera falls back to when a film has no baked table. Built from
+  the analytic model in `look.py`.
+* **`verification/tables-shipped/`** — the 68 `LOOKnn.LUT` from mfilm's release
+  asset, baked from `.cube` files. **This is the colour the card and Darkrooms
+  actually use**, and for 63 of the 68 films it is not the look-mixed one.
+
+So this checks three things:
+
+1. every look-mixed table, **byte for byte**, against what we build;
+2. every shipped table's header hash, **against the look we imported** — which
+   proves `stocks.json` carries mfilm's own numbers even where the payload is
+   a baked LUT's, and does it for all 68 rather than the five;
+3. that the shipped payload is what we build, for the films that *are*
+   look-mixed, so the two sets are known to agree where they should.
 
 Exact is the standard, and it is achievable because the header carries an
-FNV-1a hash over the look's own bytes: one wrong number in a look produces a
-different hash, and the payload catches a wrong grid, curve, hue shift, clamp or
-rounding. There is no tolerance to hide a mistake in.
+FNV-1a hash over the look's own bytes. Where a byte does differ, this does not
+wave it through: it recomputes that grid point in **float64** — a second
+implementation, not the vectorised float32 one that produced the byte — and
+requires the difference to be a rounding knife-edge on which ours is the exact
+answer.
 
-Where a byte *does* differ, this does not wave it through. It recomputes that
-one grid point in **float64** -- an independent implementation, not the
-vectorised float32 one that produced the byte -- and requires the difference to
-be a rounding knife-edge where **we** are the exact answer and mfilm's float32
-went the other side of it. Anything else fails.
-
-    tools/check-tables.py                     # against verification/tables
+    tools/check-tables.py                     # both sets
     tools/check-tables.py --only portra400    # one film, with the arithmetic shown
 """
 
@@ -26,17 +37,15 @@ import math
 import sys
 from pathlib import Path
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from filmlab.engine.look import LUMA, ANGLES, load_stocks          # noqa: E402
-from filmlab.engine.table import GRID, fol_bytes                   # noqa: E402
+from filmlab.engine.table import GRID, build_table, fol_bytes, read_fol   # noqa: E402
 
-TABLES = ROOT / "verification" / "tables"
-#: how near an integer a value has to sit to be a knife-edge rather than a mistake
-EDGE = 1e-4
+MIXED = ROOT / "verification" / "tables"
+SHIPPED = ROOT / "verification" / "tables-shipped"
+EDGE = 1e-4          # how near an integer counts as a knife-edge, not a mistake
 
 
 def _wrap(a):
@@ -53,15 +62,16 @@ def _curve(x, slope, pivot, black, white):
 
 
 def exact_value(look, r, g, b):
-    """The model at one grid point, in float64: the numbers mfilm's float32 approximates.
+    """The model at one grid point, in float64: what mfilm's float32 approximates.
 
     Deliberately a second implementation. `look.film_color` is vectorised
     float32 and is what builds the table; if this shared it, agreeing with
     itself would prove nothing.
     """
-    code = lambda v: (10 ** ((v * 1023 - 685) / 300) - 0.0108) / (1 - 0.0108)   # noqa: E731
-    lin = [code(r / (GRID - 1)), code(g / (GRID - 1)), code(b / (GRID - 1))]
+    def code(v):
+        return (10 ** ((v * 1023 - 685) / 300) - 0.0108) / (1 - 0.0108)
 
+    lin = [code(r / (GRID - 1)), code(g / (GRID - 1)), code(b / (GRID - 1))]
     if look.mono:
         v = _curve(sum(lin[c] * look.mono_mix[c] for c in range(3)),
                    look.contrast[0], look.pivot[0], look.black[0], look.white[0])
@@ -95,30 +105,14 @@ def exact_value(look, r, g, b):
     return [red, green, blue]
 
 
-def where(offset: int) -> tuple[int, int, int, int]:
-    """A payload offset as (grid index, channel, r, g, b)."""
+def where(offset: int):
     i, c = divmod(offset - 8, 3)
     return i, c, i % GRID, (i // GRID) % GRID, i // (GRID * GRID)
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tables", default=str(TABLES))
-    ap.add_argument("--only", help="a film key")
-    args = ap.parse_args(argv)
-
-    tables = Path(args.tables)
-    if not tables.is_dir():
-        raise SystemExit(f"no oracle at {tables} — run tools/mfilm-reference.py sync")
-
-    everything = load_stocks()
-    stocks = [(i, s) for i, s in enumerate(everything)
-              if args.only is None or s.key == args.only]
-    if not stocks:
-        raise SystemExit(f"no film {args.only}")
-
-    failed, edges = 0, 0
+def check_mixed(stocks, tables: Path, verbose: bool):
+    """Our builder against the look-mixed set: exact, byte for byte."""
+    failed = edges = 0
     for index, look in stocks:
         want_path = tables / f"LOOK{index:02d}.LUT"
         if not want_path.exists():
@@ -128,15 +122,13 @@ def main(argv=None) -> int:
         want = want_path.read_bytes()
         mine = fol_bytes(look)
         if mine == want:
-            if args.only:
+            if verbose:
                 print(f"  ok       LOOK{index:02d}  {look.key}  exact, {len(mine)} bytes")
             continue
-
-        differ = [o for o in range(len(want)) if mine[o] != want[o]]
         problems = []
-        for off in differ:
+        for off in (o for o in range(len(want)) if mine[o] != want[o]):
             if off < 8:
-                problems.append((off, "the header's look hash differs — a wrong number in the look"))
+                problems.append((off, "the header's look hash differs"))
                 continue
             i, c, r, g, b = where(off)
             if abs(int(mine[off]) - int(want[off])) > 1:
@@ -145,32 +137,85 @@ def main(argv=None) -> int:
             v = exact_value(look, r, g, b)[c] * 255 + 0.5
             if abs(v - round(v)) > EDGE:
                 problems.append((off, f"not a knife-edge: the exact value is {v:.6f}"))
-                continue
-            if int(min(max(v, 0.0), 255.5)) != mine[off]:
-                problems.append((off, f"mfilm is the exact one here: {v:.6f} rounds to {int(v)}"))
-                continue
-            edges += 1
-            if args.only:
-                print(f"  edge     LOOK{index:02d}  {look.key}  at {off} "
-                      f"(r{r} g{g} b{b}, channel {'RGB'[c]}): "
-                      f"ours {mine[off]}, mfilm {want[off]}, exact {v:.7f} — ours")
-
+            elif int(min(max(v, 0.0), 255.5)) != mine[off]:
+                problems.append((off, f"mfilm is the exact one: {v:.6f} rounds to {int(v)}"))
+            else:
+                edges += 1
+                if verbose:
+                    print(f"  edge     LOOK{index:02d}  {look.key}  at {off} "
+                          f"(r{r} g{g} b{b}, channel {'RGB'[c]}): ours {mine[off]}, "
+                          f"mfilm {want[off]}, exact {v:.7f} — ours")
         if problems:
             failed += 1
-            print(f"  DIFFERS  LOOK{index:02d}  {look.key}: {len(differ)} bytes, "
-                  f"{len(problems)} not explainable")
+            print(f"  DIFFERS  LOOK{index:02d}  {look.key}: "
+                  f"{len(problems)} unexplained byte(s)")
             for off, why in problems[:3]:
                 print(f"             at {off}: {why}")
-        elif args.only:
-            print(f"  ok       LOOK{index:02d}  {look.key}: {len(differ)} byte(s) on a rounding "
-                  f"knife-edge, all of them ours")
+    return failed, edges
 
+
+def check_shipped(stocks, tables: Path, verbose: bool):
+    """The shipped set: our look against the card's own tables, and the split."""
+    if not tables.is_dir():
+        print("  (no shipped tables on disk — run tools/mfilm-reference.py sync)")
+        return 1, 0, 0
+    failed = baked = mixed = 0
+    for index, look in stocks:
+        path = tables / f"LOOK{index:02d}.LUT"
+        if not path.exists():
+            print(f"  MISSING  LOOK{index:02d} ({look.key})")
+            failed += 1
+            continue
+        got, payload = read_fol(path)
+        if got != look.look_hash():
+            failed += 1
+            print(f"  DIFFERS  LOOK{index:02d}  {look.key}: the card's table is for "
+                  f"another look ({got} vs {look.look_hash()})")
+            continue
+        if payload == build_table(look):
+            mixed += 1
+            if verbose:
+                print(f"  ok       LOOK{index:02d}  {look.key}  look-mixed, and ours matches")
+        else:
+            baked += 1
+            if verbose:
+                print(f"  ok       LOOK{index:02d}  {look.key}  colour from a baked LUT "
+                      f"(our look hash agrees)")
+    return failed, baked, mixed
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tables", default=str(MIXED))
+    ap.add_argument("--shipped", default=str(SHIPPED))
+    ap.add_argument("--only", help="a film key")
+    args = ap.parse_args(argv)
+
+    everything = load_stocks()
+    stocks = [(i, s) for i, s in enumerate(everything)
+              if args.only is None or s.key == args.only]
+    if not stocks:
+        raise SystemExit(f"no film {args.only}")
+    verbose = bool(args.only)
+
+    if not Path(args.tables).is_dir():
+        raise SystemExit(f"no look-mixed oracle at {args.tables} — run tools/mfilm-reference.py sync")
+
+    print("look-mixed tables (devtest -T), byte for byte")
+    bad_mixed, edges = check_mixed(stocks, Path(args.tables), verbose)
     total = len(stocks)
-    print(f"\n{total - failed}/{total} tables match mfilm's"
-          + (f", {edges} byte(s) of 737152 on a rounding knife-edge where ours is the exact value"
-             if edges else ", byte for byte, with nothing to explain")
-          + ("" if not failed else f" — {failed} do not"))
-    return 1 if failed else 0
+    print(f"  {total - bad_mixed}/{total} match"
+          + (f", {edges} byte(s) on a rounding knife-edge where ours is the exact value"
+             if edges else ", with nothing to explain")
+          + ("" if not bad_mixed else f" — {bad_mixed} do not"))
+
+    print("\nshipped tables (the release asset), the card's own colour")
+    bad_shipped, baked, mixed = check_shipped(stocks, Path(args.shipped), verbose)
+    print(f"  {total - bad_shipped}/{total} carry our look's hash; "
+          f"{baked} take their colour from a baked LUT, {mixed} are look-mixed")
+
+    return 1 if (bad_mixed or bad_shipped) else 0
 
 
 if __name__ == "__main__":
