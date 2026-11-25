@@ -7,7 +7,8 @@ the short list of things that must still be true. Exit code is the answer.
   * the app imports, builds its window and renders every screen headless —
     the cheapest way to catch a broken import, a Qt call that moved, or a
     paint that throws, none of which a type checker would notice;
-  * the engine reference is the one we pinned (`tools/mfilm-reference.py verify`).
+  * every film's colour table still matches mfilm's own, byte for byte;
+  * the engine reference is still the one we pinned.
 """
 
 from __future__ import annotations
@@ -19,49 +20,51 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
 SCREENS = ("connect", "rolls")
 
 
-def headless(env):
-    e = dict(env)
-    e["QT_QPA_PLATFORM"] = "offscreen"
-    return e
+def run_tool(script: str, *args: str) -> tuple[int, str]:
+    p = subprocess.run([sys.executable, str(TOOLS / script), *args],
+                       cwd=ROOT, capture_output=True, text=True)
+    return p.returncode, (p.stdout + p.stderr).rstrip()
 
 
 def render_screens(tmp: Path) -> list[str]:
     failures = []
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     for screen in SCREENS:
         out = tmp / f"{screen}.png"
         p = subprocess.run(
             [sys.executable, "-m", "filmlab", "--shot", str(out), "--screen", screen],
-            cwd=ROOT, env=headless(os.environ), capture_output=True, text=True)
+            cwd=ROOT, env=env, capture_output=True, text=True)
         if p.returncode != 0:
-            failures.append(f"{screen}: exit {p.returncode}\n{p.stderr[-800:]}")
-            continue
-        if not out.exists() or out.stat().st_size < 5000:
-            failures.append(f"{screen}: no usable PNG at {out}")
-            continue
-        print(f"  ok     {screen} screen renders ({out.stat().st_size // 1024} KB)")
+            failures.append(f"{screen} screen: exit {p.returncode}\n{p.stderr[-800:]}")
+        elif not out.exists() or out.stat().st_size < 5000:
+            failures.append(f"{screen} screen: no usable PNG at {out}")
+        else:
+            print(f"  ok       {screen} screen renders ({out.stat().st_size // 1024} KB)")
     return failures
 
 
-def reference() -> list[str]:
-    tool = ROOT / "tools" / "mfilm-reference.py"
-    p = subprocess.run([sys.executable, str(tool), "verify"],
-                       capture_output=True, text=True)
-    print("".join("  " + line + "\n" for line in p.stdout.strip().splitlines()))
-    if p.returncode != 0:
-        return ["the engine reference does not match its pin"]
-    return []
+def checked(name: str, script: str, *args: str) -> list[str]:
+    code, out = run_tool(script, *args)
+    print("\n".join("  " + line for line in out.splitlines() if line.strip()))
+    return [] if code == 0 else [f"{name} failed"]
 
 
 def main() -> int:
-    print("smoke")
-    failures = []
+    print("screens")
+    failures: list[str] = []
     with tempfile.TemporaryDirectory() as d:
         failures += render_screens(Path(d))
-    print("reference")
-    failures += reference()
+
+    print("\ntables")
+    failures += checked("the film tables", "check-tables.py")
+
+    print("\nreference")
+    failures += checked("the engine reference", "mfilm-reference.py", "verify")
+
     print()
     if failures:
         print(f"FAILED ({len(failures)})")

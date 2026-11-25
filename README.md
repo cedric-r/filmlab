@@ -12,22 +12,25 @@ fast. **This is that program, written from scratch.**
 
 ## Status
 
-Early. The design system, the shell and the first two screens are real; the
-engine is being ported against mfilm's own.
+Early, but the colour is right. The design system, the shell and the first two
+screens are real, and the engine's colour half is built and checked against
+mfilm's own.
 
 - [x] design system (`filmlab/theme.py`) — Darkrooms' palette, type and rules
 - [x] the shell: header, routes, a screen stack
 - [x] **Connect** and **Film rolls**
+- [x] **the engine's colour**: Cineon, the look model, and the 33³ table —
+      **68/68 films byte-for-byte against mfilm's own**
+- [ ] the engine's raw path and the ten stages, at full size
 - [ ] **Develop**, **Developing**, **Lights on**, **Choose a film**
-- [ ] the engine (`filmlab/engine`) — mfilm's arithmetic, developed at full size
 
 ## The engine
 
-**mfilm's arithmetic, at full size.** The pipeline is the ten steps written
-down in mfilm's `ml-dev/DEVELOPING.md` and implemented in
-`ml-dev/filmos/fos_dev.c`: black/white level → the frame's own white balance →
-where the frame clips → camera colour to linear sRGB → the scanner's exposure →
-the vignette → halation → the film's colour table → grain → the file.
+**mfilm's arithmetic, at full size.** The pipeline is the ten steps written down
+in mfilm's `ml-dev/DEVELOPING.md` and implemented in `ml-dev/filmos/fos_dev.c`:
+black/white level → the frame's own white balance → where the frame clips →
+camera colour to linear sRGB → the scanner's exposure → the vignette → halation
+→ the film's colour table → grain → the file.
 
 Two deliberate choices, both Cedric's:
 
@@ -40,18 +43,42 @@ Two deliberate choices, both Cedric's:
   every pixel of the RAW, 5184×3456, and that is what this develops. The
   stages are unchanged; only the enlargement factor is 1 instead of 2.
 
+Everything is **float32**, because mfilm works in `float`. This is not
+fussiness: the look model's hue sigma came out one ulp different when computed
+in double and rounded once, and that single ulp moved a byte of a table.
+
+### What is built
+
+| | |
+|---|---|
+| `engine/cineon.py` | Cineon code, the density of a film scan — the table's index |
+| `engine/look.py` | `fos_film_color`: the logistic curve, the saturation move, the selective hue shifts; and the look as mfilm packs it, with its hash |
+| `engine/table.py` | the 33³ table, the `FOL1` file, and the tetrahedral lookup |
+| `engine/stocks.json` | the 68 films, **imported from mfilm**, not retyped (`tools/import-stocks.py`) |
+
+### How it is checked
+
+Against mfilm's own developer, never against a description of it. `tools/mfilm-reference.py`
+pins one commit, builds that mfilm's `devtest`, and keeps its output in
+`verification/`.
+
+- **the film tables**, byte for byte against the 68 `LOOKnn.LUT` mfilm writes.
+  Exact is achievable because the header carries an FNV-1a hash over the look's
+  own bytes. Where a byte does differ, `tools/check-tables.py` recomputes that
+  grid point in **float64** — a second implementation — and requires it to be a
+  rounding knife-edge on which ours is the exact answer. Today: 68/68, one such
+  byte in 737,152, on `cinestill800t`, where the exact value is 12.0000000.
+- **a developed frame**, next, by dE2000 on a 30 × 20 block reduction — mfilm's
+  own check, *mean ≤ 1, worst block ≤ 3*.
+
 ## Tracking mfilm
 
 **The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not
 upstream `HNGSeries`.** Upstream *deletes* the branches the develop work lives
 on; the fork still holds them, while both `main`s are the same commit and every
 shared branch matches. The fork is therefore strictly the more complete of the
-two for this purpose. It is added as a remote named `mfilm`, for reading.
-
-The engine is checked against mfilm's **own developer**, built from its source —
-never against a written description of it. `tools/mfilm-reference.py` pins one
-commit, builds that mfilm's `devtest`, regenerates the reference corpus into
-`verification/`, and records the hashes:
+two for this purpose. It is a remote named `mfilm`, **fetch-only** — push is
+wired to a dead URL so a mistake is loud rather than damaging.
 
 ```sh
 tools/mfilm-reference.py status   # has the branch moved since we pinned it?
@@ -70,17 +97,9 @@ looking at; the rest is machine-only and `sync` rebuilds every byte of it.
 ./.venv/bin/python tools/smoke.py
 ```
 
-Every screen renders headless, and the engine reference still matches its pin.
-Run it before a commit; there is no test framework here yet and this is not
-trying to become one.
-
-### What the engine must satisfy
-
-- the 68 film colour tables come out **byte-for-byte** equal to the ones
-  `devtest -T` writes (`LOOKnn.LUT`: `"FOL1"` + uint32 look-hash + 33³ × 3 bytes,
-  indexed by Cineon code, 107,819 bytes each);
-- a developed frame matches the oracle's in **dE2000 on a 30 × 20 block
-  reduction** — mfilm's own check, *mean ≤ 1, worst block ≤ 3*.
+Every screen renders headless, every film's table still matches mfilm's, and the
+reference is still the one we pinned. Run it before a commit; there is no test
+framework here yet and this is not trying to become one.
 
 ## Running
 
@@ -101,12 +120,13 @@ Development flags:
 
 | | |
 |---|---|
+| `filmlab/engine/` | the develop engine — mfilm's arithmetic |
 | `filmlab/theme.py` | the design system: Darkrooms' palette, type and rules |
 | `filmlab/widgets/` | the drawn parts — canisters, filmstrips, the camera, the tick |
 | `filmlab/screens/` | one module per screen |
 | `filmlab/model.py` | what the screens show |
 | `filmlab/demo.py` | made-up rolls, for the screens with no card present |
-| `tools/` | the reference tracker and the checks |
+| `tools/` | the reference tracker, the importer and the checks |
 | `verification/` | mfilm's own output, kept as the oracle |
 
 ## Licence
