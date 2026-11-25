@@ -22,7 +22,11 @@ mfilm's own.
 - [x] **the engine's colour**: Cineon, the look model, and the 33³ table —
       **68/68 films byte-for-byte against mfilm's own** — and the 68 tables the
       card actually ships, read, hash-checked and ready to develop with
-- [ ] the engine's raw path and the ten stages, at full size
+- [x] **the raw path**: the black level, the frame's own white balance, where
+      the frame clips, and camera colour to linear sRGB — **identical to mfilm's
+      own dumps, every pixel of the 720 × 480 grid**
+- [ ] the rest of the stages at full size: the scanner's exposure, the vignette,
+      halation, the film's table, grain, and the file
 - [ ] **Develop**, **Developing**, **Lights on**, **Choose a film**
 
 ## The engine
@@ -61,6 +65,8 @@ shipped tables come from mfilm's release asset, checked against its own
 
 | | |
 |---|---|
+| `engine/raw.py` | the CR2's own geometry: the picture area, the masked columns and Canon's white balance, parsed from the TIFF rather than taken from a library |
+| `engine/frame.py` | steps 1–4: black level, the frame's own balance, where it clips, and camera colour to linear sRGB — on the print grid, a print pixel the mean of the samples that fall in it |
 | `engine/cineon.py` | Cineon code, the density of a film scan — the table's index |
 | `engine/look.py` | `fos_film_color`: the logistic curve, the saturation move, the selective hue shifts; and the look as mfilm packs it, with its hash |
 | `engine/table.py` | the 33³ table, the `FOL1` file, and the tetrahedral lookup |
@@ -73,6 +79,12 @@ Against mfilm's own developer, never against a description of it. `tools/mfilm-r
 pins one commit, builds that mfilm's `devtest`, and keeps its output in
 `verification/`.
 
+- **the raw path**, against mfilm's own `FOS_DUMP_LIN` and `FOS_DUMP_CUT`:
+  720 × 480 of three int32 (scene-linear sRGB, before the scanner and the film)
+  and a byte a pixel of where a colour reached the frame's clip. **Identical,
+  every pixel** — which is what makes the geometry, the black from the masked
+  columns, the frame's own white balance, the clip and the matrix all right at
+  once, and is why there is nothing left to interpret.
 - **the film tables**, in two parts. Ours against the 68 look-mixed
   `LOOKnn.LUT`: **68/68 byte for byte**. The single difference in 737,152 is
   explained rather than tolerated — `tools/check-tables.py` recomputes that grid
@@ -139,7 +151,7 @@ Development flags:
 | `filmlab/screens/` | one module per screen |
 | `filmlab/model.py` | what the screens show |
 | `filmlab/demo.py` | made-up rolls, for the screens with no card present |
-| `tools/` | the reference tracker, the importer and the checks |
+| `tools/` | the reference tracker, the importer and the checks (`check-raw.py`, `check-tables.py`, `smoke.py`) |
 | `verification/` | mfilm's own output, kept as the oracle |
 
 ## Licence

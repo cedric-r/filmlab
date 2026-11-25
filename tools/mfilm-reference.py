@@ -179,11 +179,19 @@ def _look_mixed(m: dict, sim: Path):
     jpg = VERIFY / "portra400-large.jpg"
     fop = VERIFY / "portra400-screen.FOP"
     ppm = VERIFY / "portra400-screen.ppm"
+    # FOS_DUMP_LIN/FOS_DUMP_CUT are the frame *before* the scanner and the film:
+    # three int32 a pixel (4096 = 1.0, scene-linear sRGB), and a byte a pixel of
+    # where a colour reached the frame's own clip. They are how the raw path and
+    # steps 1-4 are checked on their own, without the film in the way.
+    lin = VERIFY / "portra400-lin.raw"
+    cut = VERIFY / "portra400-cut.raw"
     env["FOS_JPEG"] = str(jpg)
+    env["FOS_DUMP_LIN"] = str(lin)
+    env["FOS_DUMP_CUT"] = str(cut)
     run([str(sim / "out" / "devtest"), "-f", m["film"], str(WORK / m["raw"]),
          str(fop), str(ppm)], cwd=sim, env=env)
 
-    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)} for p in (jpg, fop, ppm)]
+    m["artifacts"] = [{"name": p.name, "sha256": sha256(p)} for p in (jpg, fop, ppm, lin, cut)]
     lut = sorted(MIXED.glob("*.LUT"))
     m["tables"] = {"count": len(lut), "digest": table_digest(lut)}
 

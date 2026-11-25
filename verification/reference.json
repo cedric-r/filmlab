@@ -27,6 +27,14 @@
     {
       "name": "portra400-screen.ppm",
       "sha256": "789b1053f3900e670b15b7599c8a057683f760e3dc29d21f107b7a94f2962190"
+    },
+    {
+      "name": "portra400-lin.raw",
+      "sha256": "2cb8130e0ed6ec292073aaa061f911555b156de254716d261e9ae11d1efb8376"
+    },
+    {
+      "name": "portra400-cut.raw",
+      "sha256": "5c499497b7927a05bf4005b3bae6d781409158613943bb254f325e7e3fe33655"
     }
   ],
   "tables": {

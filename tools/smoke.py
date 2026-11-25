@@ -7,6 +7,7 @@ the short list of things that must still be true. Exit code is the answer.
   * the app imports, builds its window and renders every screen headless —
     the cheapest way to catch a broken import, a Qt call that moved, or a
     paint that throws, none of which a type checker would notice;
+  * the raw path is byte for byte mfilm's, every pixel;
   * every film's colour table still matches mfilm's own, byte for byte;
   * the engine reference is still the one we pinned.
 """
@@ -58,6 +59,9 @@ def main() -> int:
     failures: list[str] = []
     with tempfile.TemporaryDirectory() as d:
         failures += render_screens(Path(d))
+
+    print("\nraw path")
+    failures += checked("the raw path", "check-raw.py")
 
     print("\ntables")
     failures += checked("the film tables", "check-tables.py")
