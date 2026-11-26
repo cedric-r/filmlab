@@ -399,17 +399,34 @@ class Develop:
 
     # -- 5: the exposure --------------------------------------------------
 
-    def _camera(self, sums, n):
+    def _camera(self, sums, n, scale=None):
         """`expose_cam()`: what the frame's own values are at each print pixel.
 
         `sums` is what the raw samples that fell in the pixel add up to, per
         channel, and `n` how many there were. A block average arrives with four
         or sixteen of them; an interpolated pixel arrives with 128 to the sample
         (`_full_linear`), which is what makes one road serve both.
+
+        `scale` says every pixel has that many samples, which is the whole of the
+        one-to-one path -- it hands in a broadcast of one number, with a zero stride
+        to say so. Then the reciprocal is a constant, there is no count outside
+        1..255 and no empty pixel, and the three guards that a varying count needs
+        are dead. Asked for explicitly rather than inferred, so that a reader can
+        see which of the two it is.
         """
         recip = np.zeros(256, dtype=np.int64)
         recip[1:] = 65536 // np.arange(1, 256)
-        cam = np.zeros(sums.shape, dtype=np.int32)   # 0..4697 measured; the C has uint16
+        cam = np.zeros(sums.shape, dtype=np.int32)
+        if scale is not None:
+            # one count for the whole picture: the general path below with n = scale and
+            # recip[scale], and without the guards that cannot fire. `maximum(m, 0)` makes
+            # the m > 0 guard's zero by itself: a value floored at zero already is zero.
+            r = np.int64(recip[scale])
+            for c in range(3):
+                m = ((sums[..., c] * r) >> 12) - self.black16
+                v = (np.maximum(m, 0) * np.int64(self.pre[c])) >> 14
+                cam[..., c] = np.clip(v, 0, self.clip)
+            return cam   # 0..4697 measured; the C has uint16
         for c in range(3):
             nc = n[..., c]
             safe = np.clip(np.where((nc > 0) & (nc < 256), nc, 1), 0, 255)
@@ -717,7 +734,7 @@ class Develop:
         np.multiply(dem, scale, out=dem)
         np.floor(dem, out=dem)
         sums = dem.astype(np.int32)
-        return self._linear(self._camera(sums, np.broadcast_to(np.int64(scale), sums.shape)))
+        return self._linear(self._camera(sums, None, scale))
 
     def picture(self, size=Size.LARGE) -> np.ndarray:
         """The print, RGB, at one of the four sizes.
