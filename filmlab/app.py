@@ -119,7 +119,6 @@ class MainWindow(QMainWindow):
 
         self.connect.open_folder.connect(self.show_demo_or_rolls)
         self.rolls.develop_with.connect(self._develop)
-        self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.lights.back.connect(lambda: self.go("rolls"))
 
