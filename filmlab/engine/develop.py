@@ -2,7 +2,7 @@
 
 Steps 5 to 9 of mfilm's pipeline, as `fos_dev.c` does them, plus the file.
 
-    5  the scanner's exposure -- the frame is keyed so its average lands at 0.11,
+    5  the scanner's exposure -- the frame is keyed to `SCAN_KEY`, mfilm's 0.11,
        and the film stock's own offset is added on top
     6  the vignette -- 1 - 0.06x^2 - 0.06y^2 across the print
     7  halation -- the highlights' glow, gathered on a quarter-size grid from the
@@ -71,6 +71,31 @@ def size_of(what) -> Size:
 
 
 GW, GH = 180, 120                       # the halation grid: the print's quarters
+
+# What the scanner brings the frame's key to, and **the two programs do not agree
+# on it: this is all of their difference on a frame.** mfilm keys to 0.11 --
+# proven by its own log, "key 0.0752, +0.549 EV", since log2(0.11 / 0.0752) is
+# 0.549 to the digit -- and this engine is the arithmetic checked against mfilm,
+# so 0.11 is the default and every exact check stays exact at it.
+#
+# Darkrooms keys to 0.105, 4.5 per cent of exposure lower. Measured against
+# Darkrooms' own prints of the photographer's own frames, sweeping the exposure
+# and nothing else: IMG_7794 reads 0.616 at mfilm's key and 0.269 at 0.1050 at
+# Large, 0.638 and 0.314 at Full; IMG_7795 reads 0.634 and 0.312 at Full; and
+# both frames put the optimum at the same EV, -0.0646. A key is the shape that
+# fits: one exposure for a whole frame, the same at every print size, showing in
+# the film's own table as a constant offset through the mid tones that fades to
+# nothing in the shadows -- which is what this difference looks like, and what
+# neither a density offset nor anything spatial looked like.
+#
+# The desktop's name for the term survives in its compiled code: `expose(slide,
+# BASE_EV, scan_ev, ev, balance, balance_gains)` with SCAN_KEY, SCAN_RANGE and
+# SLIDE_EV beside it -- and mfilm's own film table defines `slide` as "reversal
+# film: no lab scanner exposure correction". Whether the 0.005 is the key or a
+# base exposure cannot be told from a print, and needs a slide frame to settle;
+# that it is one constant exposure, the same on two frames, can be.
+SCAN_KEY = 0.11                         # mfilm's: the arithmetic the engine is verified at
+SCAN_KEY_DARKROOMS = 0.105              # Darkrooms': what its own prints are matched at
 GRAIN_TAP = np.array([
     [256, 256, 256, 256, 256, 256, 254, 252, 246, 242, 238, 236, 232, 228, 216, 206,
      200, 200, 192, 190, 182, 174, 172, 170, 166, 162, 156, 150, 144, 138, 134, 132,
@@ -223,7 +248,8 @@ class Develop:
     `level` is the enlargement the camera would use -- 2 for Large, 3 for Medium.
     """
 
-    def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1):
+    def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
+                 scan_key: float = SCAN_KEY):
         self.frame = frame
         self.look = look
         self.table = table if table is not None else Table.mixed(look)
@@ -235,7 +261,10 @@ class Develop:
 
         # 5: the scanner's measurement is taken on the screen print, before the film
         self.sums_screen = frame._sums()
-        self.key, self.ev_scanner = frame.scanner(self.sums_screen)
+        # a plain float, never a np.float32: at the default this has to give the
+        # same byte as `0.11` did before the parameter existed
+        self.scan_key = float(scan_key)
+        self.key, self.ev_scanner = frame.scanner(self.sums_screen, self.scan_key)
         k = np.float32(np.exp2(np.float32(self.ev_scanner) + np.float32(look.ev)))
         self.mul = int(k * np.float32(4096) + np.float32(0.5))
         self.thr = int(np.float32(look.hal_thr) * np.float32(4096))

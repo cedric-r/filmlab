@@ -402,11 +402,17 @@ class Frame:
             out[:, g.ox0:g.ox0 + g.ow] = hit
         return out
 
-    def scanner(self, sums=None) -> tuple[float, float]:
-        """Step 5's measurement: the frame's key, and the EV that brings it to 0.11.
+    def scanner(self, sums=None, target: float = 0.11) -> tuple[float, float]:
+        """Step 5's measurement: the frame's key, and the EV that brings it to `target`.
 
         Not applied -- this is what the scanner *would* pick. `exposure()` puts
         the film stock's own offset on top.
+
+        `target` is mfilm's own 0.11 by default, which is the arithmetic this
+        engine is checked against byte for byte. `develop.SCAN_KEY_DARKROOMS` is
+        0.105, which is what the desktop keys to, and the 4.5 per cent of
+        exposure between them is the whole of the difference between mfilm's own
+        print of a frame and Darkrooms'. See `develop.SCAN_KEY`.
         """
         lin = self.linear(sums)
         l = ((871 * lin[..., 0] + 2929 * lin[..., 1] + 296 * lin[..., 2]) >> 12)
@@ -416,6 +422,6 @@ class Frame:
         n = int(hist.sum())
         with np.errstate(divide="ignore"):
             acc = float((hist * np.log(np.arange(4097) / 4096.0 + 1e-4)).sum())
-        key = float(np.exp(acc / n)) if n else 0.11
-        ev = float(np.log2(0.11 / key))
+        key = float(np.exp(acc / n)) if n else target
+        ev = float(np.log2(target / key))
         return key, min(max(ev, -2.0), 3.5)

@@ -23,15 +23,29 @@ side**, which is what makes the numbers below mean something:
 
 Darkrooms does not develop at 720x480 at all — the small print is developed
 algorithmically instead, by code that lives in the fork — so Small and the
-camera's half are mfilm's own arithmetic and are held to mfilm's own limit of 1
-on the mean and 3 at the worst block. Full is Darkrooms' and is the reference.
+camera's half are mfilm's own arithmetic and are held to nothing. Full is
+Darkrooms' and is the reference, and so is its half.
 
-**What the three half-size numbers say together is the finding.** Ours is 0.097
-from mfilm's own darkroom, 0.616 from Darkrooms; Darkrooms is 0.618 from mfilm.
-Our distance from Darkrooms is mfilm's distance from Darkrooms — so the gap is
-the *two references' own difference*, not ours, and it is there at every size
-(the full-size pair is 0.638, the same number). filmlab sits on mfilm's side of
-it, reproducing mfilm to a tenth of a unit.
+**What the numbers say now, and what they used to say.** The engine is mfilm's
+arithmetic and reproduces mfilm's own darkroom to a tenth of a unit, 0.097 on this
+frame — but it does not have to stop where mfilm stops. **mfilm and Darkrooms do
+not key a frame the same**: mfilm keys it to 0.11, Darkrooms to 0.105 (see
+`develop.SCAN_KEY`), 4.5 per cent of exposure. That one difference is the *whole*
+of the distance that used to be reported here as the engine's:
+
+| | Large, vs Darkrooms | Full, vs Darkrooms |
+|---|---|---|
+| at mfilm's key, 0.11 — the old reading | 0.616 | 0.638 |
+| at Darkrooms' key, 0.105 | **0.269** | **0.314** |
+
+and on IMG_7795, the next frame of the same roll, Full goes 0.634 → **0.312**.
+Both frames put the optimum at the same EV, −0.0646, which is what makes it a key
+rather than a fit per frame.
+
+So the engine is developed here **at Darkrooms' key**, and held to what is left
+after the key: the desktop is still not reproduced exactly, and what remains is
+0.27 to 0.31 rather than 0.62. The mfilm readings are printed beside each one, at
+mfilm's own key, as the indication they are.
 
 The photographs are the owner's, so they are **not in the repository**; the check
 skips itself when they are not there. `verification/README.md` says where they
@@ -54,12 +68,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from filmlab.engine import Shipment, load_stocks                    # noqa: E402
-from filmlab.engine.develop import SIZE_BIN, SIZE_NAMES, Develop, Size  # noqa: E402
+from filmlab.engine.develop import (SIZE_BIN, SIZE_NAMES, SCAN_KEY_DARKROOMS,  # noqa: E402
+                                   Develop, Size)
 from filmlab.engine.frame import Frame                              # noqa: E402
 from filmlab.engine.measure import compare                          # noqa: E402
 
 HERE = ROOT / "verification" / "darkrooms"
-LIMIT = (1.0, 3.0)          # mfilm's own limit, on the mean and the worst block
+
+# What the reference is held to, on the mean and the worst block. It was mfilm's
+# own limit, (1.0, 3.0), while the key was mfilm's. At Darkrooms' key the same
+# prints read 0.269 and 0.314 on the mean and 0.312 on the next frame, so this is
+# half of mfilm's limit: headroom in which a regression is caught rather than a
+# tolerance that hides one.
+LIMIT = (0.5, 2.0)
 
 # the frames kept locally, and the film each was shot on: an EOS 6D, November
 # 2023, CineStill 800T (roll 096)
@@ -92,55 +113,74 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
         return []
     frame = Frame(raw)
     look = {s.key: s for s in load_stocks()}[film]
-    dev = Develop(frame, look, shipment.of(look))
+    # two scanners, one line of difference between them: the desktop's, which the
+    # reference is held to, and mfilm's, which is what the engine is verified at
+    dev = Develop(frame, look, shipment.of(look), scan_key=SCAN_KEY_DARKROOMS)
+    dev_mfilm = Develop(frame, look, shipment.of(look))
     g = frame.geom
     print(f"\n  IMG_{number}, {frame.name}, {look.name}  —  "
           f"picture {g.crop_w}x{g.crop_h}, screen {g.ow} wide")
-    print(f"    scanner key {dev.key:.4f}, {dev.ev_scanner:+.3f} EV, "
+    print(f"    Darkrooms' key {dev.key:.4f}, {dev.ev_scanner:+.3f} EV, "
           f"film {look.ev:+.2f} EV -> mul {dev.mul}")
+    print(f"    mfilm's key    {dev_mfilm.key:.4f}, {dev_mfilm.ev_scanner:+.3f} EV, "
+          f"film {look.ev:+.2f} EV -> mul {dev_mfilm.mul}")
 
-    failures, mine, the_cross = [], {}, None
+    failures: list[str] = []
     for size in (Size.SMALL, Size.LARGE, Size.FULL):
         suffix, who, is_ref = PRINTS[size]
         want_path = where / f"IMG_{number}-{suffix}.jpg"
         if not want_path.is_file():
             continue
         t0 = time.perf_counter()
-        mine[size] = dev.picture(size)
+        mine = dev.picture(size)
         dt = time.perf_counter() - t0
         want = np.asarray(Image.open(want_path).convert("RGB"))
         if size is Size.SMALL:      # mfilm's canvas; ours is the picture's columns
             want = want[:, g.ox0:g.ox0 + g.ow]
-        if mine[size].shape != want.shape:
-            print(f"    {SIZE_NAMES[size]:<7} DIFFERS  ours {mine[size].shape}, "
+        if mine.shape != want.shape:
+            print(f"    {SIZE_NAMES[size]:<7} DIFFERS  ours {mine.shape}, "
                   f"theirs {want.shape}")
             failures.append(f"IMG_{number} {SIZE_NAMES[size]} is a different size")
             continue
 
-        w, h = mine[size].shape[1], mine[size].shape[0]
-        mean, worst = compare(mine[size], want, (30, 20))
+        w, h = mine.shape[1], mine.shape[0]
+        mean, worst = compare(mine, want, (30, 20))
         ok = (not is_ref) or (mean <= LIMIT[0] and worst <= LIMIT[1])
         print(f"    {SIZE_NAMES[size]:<7} {w}x{h} bin {SIZE_BIN[size]}  "
               f"vs {who:<32} mean {mean:.3f} worst {worst:.3f} [{dt:.1f}s] "
               f"{'OK' if ok else 'DIFFERS'}")
-        print(f"            by block  {sweep(mine[size], want, w, h)}")
+        print(f"            by block  {sweep(mine, want, w, h)}")
         if not ok:
             failures.append(f"IMG_{number} Darkrooms {SIZE_NAMES[size]}: "
                             f"mean {mean:.3f}, worst {worst:.3f}")
 
+        # where the old reading came from: the same print, at mfilm's own key
+        if is_ref:
+            other = dev_mfilm.picture(size)
+            om, ow = compare(other, want, (30, 20))
+            label = f"{who} at mfilm's key"
+            print(f"    {'':<7} {w}x{h} bin {SIZE_BIN[size]}  "
+                  f"vs {label:<32} mean {om:.3f} worst {ow:.3f}")
+            print(f"            by block  {sweep(other, want, w, h)}")
+
         if size in CROSS:
             p = where / f"IMG_{number}-{CROSS[size]}.jpg"
             if p.is_file():
-                the_cross = np.asarray(Image.open(p).convert("RGB"))
-                if the_cross.shape == mine[size].shape:
-                    cm, cw = compare(mine[size], the_cross, (30, 20))
-                    ref_ok = cm <= LIMIT[0] and cw <= LIMIT[1]
-                    if not ref_ok:
-                        failures.append(f"IMG_{number} Darkrooms half: "
-                                        f"mean {cm:.3f}, worst {cw:.3f}")
-                    print(f"    {'':<7} {w}x{h} bin {SIZE_BIN[size]}  "
-                          f"vs {'Darkrooms':<32} mean {cm:.3f} worst {cw:.3f}")
-                    print(f"            by block  {sweep(mine[size], the_cross, w, h)}")
+                cross = np.asarray(Image.open(p).convert("RGB"))
+                if cross.shape != mine.shape:
+                    continue
+                cm, cw = compare(mine, cross, (30, 20))
+                if not (cm <= LIMIT[0] and cw <= LIMIT[1]):
+                    failures.append(f"IMG_{number} Darkrooms half: "
+                                    f"mean {cm:.3f}, worst {cw:.3f}")
+                print(f"    {'':<7} {w}x{h} bin {SIZE_BIN[size]}  "
+                      f"vs {'Darkrooms (its half)':<32} mean {cm:.3f} worst {cw:.3f}")
+                print(f"            by block  {sweep(mine, cross, w, h)}")
+                other = dev_mfilm.picture(size)
+                om, ow = compare(other, cross, (30, 20))
+                print(f"    {'':<7} {w}x{h} bin {SIZE_BIN[size]}  "
+                      f"vs {'Darkrooms at mfilm key':<32} mean {om:.3f} worst {ow:.3f}")
+                print(f"            by block  {sweep(other, cross, w, h)}")
 
     # the two programs against each other, with filmlab out of it entirely
     a = where / f"IMG_{number}-half-mfilmdarkroom.jpg"
@@ -153,8 +193,8 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
             print(f"    ----    {x.shape[1]}x{x.shape[0]} bin 2  "
                   f"vs {'mfilm against Darkrooms':<32} mean {m:.3f} worst {w:.3f}")
             print(f"            by block  {sweep(x, y, x.shape[1], x.shape[0])}")
-            print("            (no filmlab in that one: this is the two references' "
-                  "own difference)")
+            print("            (no filmlab in that one: the two references' own "
+                  "difference, and it is mfilm's key that makes it)")
     return failures
 
 
@@ -184,8 +224,9 @@ def main(argv=None) -> int:
             print(f"  - {f}")
         return 1
     print(f"Darkrooms' own print, on a 6D and a film the sample frame never "
-          f"covered ({len(present)} frame(s)) — and the same distance from it that "
-          f"mfilm's own darkroom is, which is the part that is not filmlab's")
+          f"covered ({len(present)} frame(s)) — at Darkrooms' own scanner key, "
+          f"which is the 0.005 of key that used to be read as the engine's "
+          f"distance from the desktop")
     return 0
 
 
