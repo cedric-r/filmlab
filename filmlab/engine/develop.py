@@ -701,7 +701,12 @@ class Develop:
         # int32, not int64: the demosaic's own maximum is 19835 and the values go in at
         # 128 to the sample, so the largest sum is 2.5 million. The reciprocal table
         # `_camera` multiplies by is int64, so that product stays int64 regardless.
-        sums = np.floor(dem * scale).astype(np.int32)
+        # `dem` is the demosaic's own array and is done with here, so it is the scratch
+        # rather than two more 479 MB ones. The floor is kept: values run to -1020 and
+        # floor and truncation differ below zero.
+        np.multiply(dem, scale, out=dem)
+        np.floor(dem, out=dem)
+        sums = dem.astype(np.int32)
         return self._linear(self._camera(sums, np.broadcast_to(np.int64(scale), sums.shape)))
 
     def picture(self, size=Size.LARGE) -> np.ndarray:
