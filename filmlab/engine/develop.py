@@ -250,6 +250,14 @@ def grain_weight(l):
     return np.where(up, w0 + ((w1 - w0) * f >> 5), w0 - ((w0 - w1) * f >> 5))
 
 
+#: The same weight, for all 256 lumas a print pixel can have. The function above is pure
+#: and its argument is a byte, so the whole of it is 256 answers -- built here by calling
+#: that function, so this is the same arithmetic evaluated once rather than a second
+#: implementation of it, and a table lookup where there used to be about sixteen passes
+#: over a full-width row.
+GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
+
+
 def _vignette(n):
     t = (np.float32(2.0) * np.arange(n, dtype=np.float32) / np.float32(n - 1)
          - np.float32(1.0)).astype(np.float32)
@@ -532,7 +540,7 @@ class Develop:
             np.multiply(o[..., 2], 19, out=w32)
             np.add(lum, w32, out=lum)
             np.right_shift(lum, 8, out=lum)
-            wgt = grain_weight(lum)
+            wgt = GRAIN_WEIGHT[lum]            # the same 256 answers, gathered once
 
             for fi in range(nf):
                 # The window of draws this block leans on: print row i takes the rows about it,
