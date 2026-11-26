@@ -426,6 +426,12 @@ class Develop:
                 k.append(v >> 8)
             for ch in range(3):
                 shared = k[0] if look.mono else (k[0] * 887 + k[ch + 1] * 512) >> 10
+                # mfilm's own two signed shifts, kept as they are: `(x >> 15) * wgt >> 16`
+                # rounds a signed value toward minus infinity, which is a downward bias of
+                # about half a level through the mid tones -- and it is what Darkrooms does
+                # too. Rounding instead was tried and measured against Darkrooms' own print:
+                # it moved the match away from Darkrooms (0.616 -> 0.695) *and* away from
+                # mfilm, so the bias is shared and not a difference to close.
                 v = o[:, ch] + (((shared * grain) >> 15) * wgt >> 16)
                 rgb[y, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
         return rgb
