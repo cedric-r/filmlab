@@ -42,8 +42,30 @@ filmlab --develop frame.CR2 --film portra400 --print full --tables ~/card/ML/DAR
 | **Full** | 5184 × 3456 | one to one, every pixel of the RAW — Darkrooms' "Full", which the camera cannot draw at all |
 
 The camera always draws the screen print, and optionally one bigger one; Darkrooms
-draws between half the sensor and all of it. filmlab draws all four, and three of
-them are mfilm's arithmetic exactly.
+draws between half the sensor and all of it. filmlab draws all four.
+
+**Which of the two programs each size is held to:**
+
+| size | the reference | why |
+|---|---|---|
+| **Small** | **mfilm** | Darkrooms does not develop at 720×480 at all — that print is algorithmic, and its code is in the fork. mfilm is the only program that makes one |
+| Medium | mfilm | |
+| **Large** | **Darkrooms** | both programs draw this size, so the desktop's print is the one to match |
+| **Full** | **Darkrooms** | only Darkrooms can produce it |
+
+The camera drifts a little from the desktop, for its own reasons — memory and
+developing time — and at the two sizes both can draw, the desktop is the one to
+match. It is worth knowing exactly how far apart the two are, because it is the
+whole of the number in the `check-darkrooms.py` row above: **filmlab reproduces
+mfilm to a tenth of a unit at every size**, and sits as far from Darkrooms as
+mfilm's own darkroom does (0.616 against 0.618 at half, 0.638 at full).
+
+**So matching Darkrooms at Large and Full is the work still to do.** It means
+porting the *softening* stage Darkrooms has between its exposure and its vignette
+— which mfilm's own specification does not name — and re-checking the black level,
+since Darkrooms reads raw through LibRaw where mfilm and filmlab decode the CR2
+themselves. `mfilm-vs-darkrooms.md` is the write-up of what that difference is
+made of; it is kept out of this repository because Darkrooms is closed source.
 
 ## The engine
 
