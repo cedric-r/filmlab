@@ -135,13 +135,24 @@ class Table:
         pr, pg, pb = pos[..., 0], pos[..., 1], pos[..., 2]
         base = ((pb >> 8) * GRID + (pg >> 8)) * GRID + (pr >> 8)
         o1, o2, w0, w1, w2, w3 = _corners(pr, pg, pb)
-        c000 = self.lut[base]
-        out = (c000 * w0[..., None]
-               + self.lut[base + o1] * w1[..., None]
-               + self.lut[base + o2] * w2[..., None]
-               + self.lut[base + _RGB] * w3[..., None]
-               + 128) >> 8
-        return out.astype(np.float32)
+        # the four corners gathered and added up in place: `np.take(..., axis=0)` is
+        # `self.lut[base]`, and doing it into two buffers rather than building a fresh
+        # array for each of the four gathers, their products and their sums
+        acc = np.take(self.lut, base, axis=0)                  # (..., 3), the corner at base
+        np.multiply(acc, w0[..., None], out=acc)
+        corner = np.take(self.lut, base + o1, axis=0)
+        np.multiply(corner, w1[..., None], out=corner)
+        np.add(acc, corner, out=acc)
+        np.take(self.lut, base + o2, axis=0, out=corner)
+        np.multiply(corner, w2[..., None], out=corner)
+        np.add(acc, corner, out=acc)
+        np.take(self.lut, base + _RGB, axis=0, out=corner)
+        np.multiply(corner, w3[..., None], out=corner)
+        np.add(acc, corner, out=acc)
+        # the one rounding, where `lut_apply()` puts it
+        np.add(acc, 128, out=acc)
+        np.right_shift(acc, 8, out=acc)
+        return acc.astype(np.float32)
 
 class Shipment:
     """The tables as the card ships them: `LOOKnn.LUT`, by film key.
