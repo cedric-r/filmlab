@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from .develop_panel import DevelopPanel
 from ..model import Roll, Source, short_name
 from .develop_panel import DevelopPanel
 from ..widgets.canister import Canister
@@ -281,7 +282,7 @@ class RollsScreen(QWidget):
         # here and is placed against the right edge rather than laid out
         self.panel = DevelopPanel(self)
         self.panel.started.connect(self.develop_with.emit)
-        self.panel.dismissed.connect(self._refresh_bar)
+        self.panel.closed.connect(self._refresh_bar)
 
     # -- the develop panel ------------------------------------------------
 
@@ -301,6 +302,9 @@ class RollsScreen(QWidget):
         self.panel.raise_()
 
     # -- data -------------------------------------------------------------
+
+    # the panel hands its decision back through this, so the window can start the run
+    develop_with = Signal(list, dict)
 
     def show_rolls(self, source: Source, rolls: list[Roll]):
         self.source, self.rolls = source, rolls

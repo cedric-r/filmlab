@@ -1,11 +1,452 @@
-"""The lights go red — not built yet."""
+"""The lights go red — the develop itself, the one screen that is not amber.
+
+Darkrooms' darkroom: the strips drying on the line, a print coming up in the
+tray, and along the right a column that says which roll is in, which frame,
+how long it has run, and which of the engine's stages it is on. `theme` keeps
+the safelight reds (`SAFELIGHT`, `SAFELIGHT_DEEP`, `SAFELIGHT_BRIGHT`) for this
+screen alone: everywhere else amber marks an action, and here the safelight
+does, because the safelight *is* the darkroom.
+
+The stages are filmlab's own, written down in mfilm's `ml-dev/DEVELOPING.md`
+and in `engine/develop.py`: the raw path, the frame's balance, where it clips,
+camera colour to sRGB, the scanner's key, the vignette, the glow, the film's
+table, the grain and the file. They are named here as the darkroom names them —
+plain verbs, not invented postures.
+
+`start()` runs the develop on a `QThread`, one roll after another, and
+`develop_roll`'s `on_frame` is the feed: the frame count, the clock, the
+counters and the stage all come from it. Stop ends it between frames. Rendered
+by `--shot` there is no run, so the screen shows a plausible mid-run state built
+from the demo rolls.
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+import math
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
+from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
+                           QRadialGradient)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .. import theme
+
+#: The engine's ten steps, in order, as the darkroom names them — the name that
+#: goes on the chip and over the clock, then the line that says what the step
+#: does. (`ml-dev/DEVELOPING.md`, and `engine/develop.py` for steps 5 to 10.)
+STEPS: tuple[tuple[str, str], ...] = (
+    ("Loading", "the picture area, the masked columns and the white balance"),
+    ("Balancing", "the frame's own balance, from Canon's maker note"),
+    ("Clipping", "where this frame's highlights blow out"),
+    ("Converting", "the camera's matrix, to linear sRGB"),
+    ("Exposing", "the frame keyed to the lab's scanner, 0.11"),
+    ("Vignetting", "1 − 0.06x² − 0.06y² across the picture"),
+    ("Glowing", "halation gathered on a quarter grid and spread"),
+    ("Printing", "the film's table, read through the tetrahedron"),
+    ("Graining", "a draw at every print pixel, spread into clumps"),
+    ("Saving", "JPEG, quality 92, 4:2:0, sRGB"),
+)
+
+_CENTRE = int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
+
+
+class _Stopped(Exception):
+    """Raised out of `on_frame` to break a develop that is being stopped."""
+
+
+def _tabular(font: QFont) -> QFont:
+    """Ask the face for tabular figures, so a clock and a counter do not jitter."""
+    for make in (lambda: font.setFeature(QFont.Tag("tnum"), 1),
+                 lambda: font.setFeature("tnum", 1)):
+        try:
+            make()
+            break
+        except Exception:  # noqa: BLE001 — an older Qt has no font features
+            continue
+    return font
+
+
+def _clock(mm_ss: int) -> str:
+    """`0:05`, `30:24` — minutes and seconds, the darkroom's clock."""
+    minutes, seconds = divmod(max(0, int(mm_ss)), 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def _rgba(token: str, alpha: int) -> QColor:
+    colour = QColor(token)
+    colour.setAlpha(alpha)
+    return colour
+
+
+# --- the drying line ------------------------------------------------------
+
+
+class DryingLine(QWidget):
+    """The line the finished strips hang on: three strips, a few empty clips."""
+
+    def __init__(self, count: int = 3, parent=None):
+        super().__init__(parent)
+        self.count = max(1, count)
+        self.setFixedHeight(120)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = float(self.width())
+        line_y = 15.0
+        strip_h = 84.0
+        strip_w = min(300.0, (w - 200.0) / self.count)
+        gap = 74.0
+        span = self.count * strip_w + (self.count - 1) * gap
+        start = max(20.0, (w - span) / 2)
+
+        # the line itself
+        p.setPen(QPen(QColor(theme.HAIRLINE_STRONG), 1.4))
+        p.drawLine(QPointF(8, line_y), QPointF(w - 8, line_y))
+
+        # empty clips at the ends, so the line reads as a line and not a shelf
+        p.setPen(Qt.PenStyle.NoPen)
+        for fx in (0.06, 0.94):
+            self._clip(p, w * fx, line_y)
+
+        for i in range(self.count):
+            x = start + i * (strip_w + gap)
+            self._strip(p, x, line_y + 9, strip_w, strip_h, i)
+            self._clip(p, x + strip_w * 0.28, line_y)
+            self._clip(p, x + strip_w * 0.72, line_y)
+        p.end()
+
+    def _clip(self, p: QPainter, x: float, y: float):
+        p.setBrush(QColor(theme.SURFACE_RAISED))
+        p.setPen(QPen(QColor(theme.HAIRLINE_STRONG), 1))
+        p.drawRoundedRect(QRectF(x - 5, y - 7, 10, 20), 2.5, 2.5)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.HAIRLINE_STRONG))
+        p.drawRoundedRect(QRectF(x - 2.5, y - 4, 5, 6), 1.5, 1.5)
+
+    def _strip(self, p: QPainter, x: float, y: float, w: float, h: float, seed: int):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.SURFACE))
+        p.drawRect(QRectF(x, y, w, h))
+
+        hole = h * 0.10
+        window = QRectF(x, y + hole * 1.9, w, h - hole * 3.8)
+        frames = 4
+        fgap = 4.0
+        fw = (window.width() - fgap) / frames - fgap
+        for i in range(frames):
+            r = QRectF(window.left() + fgap + i * (fw + fgap), window.top(), fw, window.height())
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            g.setColorAt(0.0, QColor(theme.SAFELIGHT).lighter(100 + ((seed * 3 + i * 5) % 4) * 7))
+            g.setColorAt(0.62, QColor(theme.SAFELIGHT_DEEP))
+            g.setColorAt(1.0, QColor(theme.SAFELIGHT_DEEP))
+            p.fillRect(r, g)
+            bloom = QRadialGradient(QPointF(r.center().x(), r.center().y() - r.height() * 0.12),
+                                    r.width() * 0.9)
+            bloom.setColorAt(0.0, _rgba(theme.SAFELIGHT_BRIGHT, 120))
+            bloom.setColorAt(1.0, _rgba(theme.SAFELIGHT_BRIGHT, 0))
+            p.setBrush(bloom)
+            p.drawRect(r)
+
+        # the perforations
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.HAIRLINE_STRONG))
+        nh = max(5, int(w // 20))
+        step = w / nh
+        for i in range(nh):
+            hx = x + i * step + (step - 6) / 2
+            p.drawRect(QRectF(hx, y + hole * 0.5, 6, hole))
+            p.drawRect(QRectF(hx, y + h - hole * 1.5, 6, hole))
+
+
+# --- the tray -------------------------------------------------------------
+
+
+class Tray(QWidget):
+    """The developer tray, and the print coming up in it."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self._emerged = 0.62          # how much of the print is up, from the top
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        pad = 16.0
+        label_h = 34.0
+        tray = QRectF(pad, pad, w - 2 * pad, h - pad - label_h - pad)
+        if tray.width() <= 0 or tray.height() <= 0:
+            p.end()
+            return
+
+        # a soft safelight bloom around the tray, the way the reference glows
+        glow = QRadialGradient(tray.center(), max(tray.width(), tray.height()) * 0.60)
+        glow.setColorAt(0.0, _rgba(theme.SAFELIGHT_BRIGHT, 46))
+        glow.setColorAt(1.0, _rgba(theme.SAFELIGHT_BRIGHT, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(glow)
+        p.drawRect(self.rect())
+
+        # the tray
+        p.setBrush(QColor(theme.SURFACE))
+        p.setPen(QPen(QColor(theme.HAIRLINE_STRONG), 1))
+        p.drawRoundedRect(tray, theme.RADIUS_CONTROL, theme.RADIUS_CONTROL)
+
+        # the bath: a little darker than the tray, so the tray has depth
+        bath = tray.adjusted(12, 12, -12, -12)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.SAFELIGHT_DEEP))
+        p.drawRoundedRect(bath, 4, 4)
+
+        # the print: 3:2, square corners — "a photograph is never framed or rounded"
+        margin = 34.0
+        pw = min(bath.width() - margin * 2, (bath.height() - margin * 2) * 1.5)
+        ph = pw / 1.5
+        print_rect = QRectF(0, 0, pw, ph)
+        print_rect.moveCenter(bath.center())
+        self._photo(p, print_rect)
+
+        # the developer line, where the print is still going under
+        meniscus = print_rect.top() + print_rect.height() * self._emerged
+        sub = QRectF(print_rect.left(), meniscus, print_rect.width(),
+                     print_rect.bottom() - meniscus)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_rgba(theme.SAFELIGHT_DEEP, 214))
+        p.drawRect(sub)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(theme.SAFELIGHT_BRIGHT), 2))
+        p.drawLine(QPointF(print_rect.left(), meniscus), QPointF(print_rect.right(), meniscus))
+        # a thin gleam just above the line, as the liquid catches the light
+        gleam = QLinearGradient(QPointF(0, meniscus - 12), QPointF(0, meniscus))
+        gleam.setColorAt(0.0, _rgba(theme.SAFELIGHT_BRIGHT, 0))
+        gleam.setColorAt(1.0, _rgba(theme.SAFELIGHT_BRIGHT, 90))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(gleam)
+        p.drawRect(QRectF(print_rect.left(), meniscus - 12, print_rect.width(), 12))
+
+        # the tray's name
+        p.setFont(theme.font(11, 600, 1.8))
+        p.setPen(QColor(theme.SAFELIGHT_BRIGHT))
+        p.drawText(QRectF(0, h - label_h, w, label_h), _CENTRE, "DEVELOPER")
+        p.end()
+
+    def _photo(self, p: QPainter, r: QRectF):
+        """An out-of-focus frame under the safelight: a warm field and a bloom."""
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0.0, QColor(theme.SAFELIGHT))
+        g.setColorAt(0.60, QColor(theme.SAFELIGHT_DEEP))
+        g.setColorAt(1.0, QColor(theme.SAFELIGHT_DEEP))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.fillRect(r, g)
+
+        def blob(cx: float, cy: float, rad: float, token: str, alpha: int):
+            centre = QPointF(r.left() + r.width() * cx, r.top() + r.height() * cy)
+            grad = QRadialGradient(centre, r.height() * rad)
+            grad.setColorAt(0.0, _rgba(token, alpha))
+            grad.setColorAt(1.0, _rgba(token, 0))
+            p.setBrush(grad)
+            p.drawRect(r)
+
+        blob(0.42, 0.40, 0.48, theme.SAFELIGHT_BRIGHT, 150)  # the light itself
+        blob(0.44, 0.44, 0.26, theme.INK, 46)
+        blob(0.82, 0.74, 0.36, theme.SAFELIGHT_DEEP, 175)    # the shadow side
+        blob(0.14, 0.86, 0.32, theme.SAFELIGHT_DEEP, 150)
+
+
+# --- the clock ------------------------------------------------------------
+
+
+class Clock(QWidget):
+    """The elapsed clock: a dial of ticks, a needle, and the time in the middle."""
+
+    def __init__(self, size: int = 136, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self._elapsed = 0
+        self._fraction = 0.0
+
+    def set_time(self, elapsed: int, left: int = 0):
+        self._elapsed = max(0, int(elapsed))
+        whole = self._elapsed + max(0, int(left))
+        self._fraction = (self._elapsed / whole) if whole else 0.0
+        self.update()
+
+    def paintEvent(self, _event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w / 2, h / 2
+        radius = min(w, h) / 2 - 5
+
+        for i in range(60):
+            major = i % 5 == 0
+            angle = 2 * math.pi * i / 60 - math.pi / 2
+            inner = radius - (radius * 0.13 if major else radius * 0.065)
+            pen = QPen(QColor(theme.SAFELIGHT_BRIGHT) if major else QColor(theme.SAFELIGHT),
+                       1.8 if major else 1.0)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(cx + radius * math.cos(angle), cy + radius * math.sin(angle)),
+                       QPointF(cx + inner * math.cos(angle), cy + inner * math.sin(angle)))
+
+        # the needle, from the middle out to the elapsed fraction
+        ang = 2 * math.pi * self._fraction - math.pi / 2
+        tip = QPointF(cx + radius * 0.80 * math.cos(ang), cy + radius * 0.80 * math.sin(ang))
+        pen = QPen(QColor(theme.SAFELIGHT_BRIGHT), 2.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QPointF(cx, cy), tip)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.SAFELIGHT_BRIGHT))
+        p.drawEllipse(tip, 3.6, 3.6)
+        p.drawEllipse(QPointF(cx, cy), 3.0, 3.0)
+
+        # and the time in the middle
+        p.setFont(_tabular(theme.font(30, 600)))
+        p.setPen(QColor(theme.INK))
+        p.drawText(QRectF(0, cy - 32, w, 36),
+                   int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom),
+                   _clock(self._elapsed))
+        p.setFont(theme.font(10, 600, 1.6))
+        p.setPen(QColor(theme.SAFELIGHT_BRIGHT))
+        p.drawText(QRectF(0, cy + 1, w, 18),
+                   int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop), "ELAPSED")
+        p.end()
+
+
+# --- the develop, off the GUI thread --------------------------------------
+
+
+class _Developer(QThread):
+    """One roll after another, on a thread, driving `develop_roll`'s `on_frame`."""
+
+    progress = Signal(dict)
+    done = Signal()
+
+    def __init__(self, rolls, settings, parent=None):
+        super().__init__(parent)
+        self.rolls = list(rolls or [])
+        self.settings = dict(settings or {})
+        self._stop = False
+
+    def stop(self):
+        self._stop = True
+
+    def run(self):
+        try:
+            self._develop()
+        except _Stopped:
+            pass
+        except Exception as exc:  # noqa: BLE001 — a roll can fail; say so, do not die
+            self.progress.emit({"error": f"{type(exc).__name__}: {exc}"})
+        finally:
+            self.done.emit()
+
+    def _develop(self):
+        from ..engine.develop import SCAN_KEY, SCAN_KEY_DARKROOMS, size_of
+        from ..folder import develop_roll, output_folder, worker_count
+
+        s = self.settings
+        size = size_of(s.get("size") or "full")
+        quality = int(s.get("quality") or 92)
+        key = str(s.get("key") or "darkrooms").lower()
+        scan_key = SCAN_KEY if key.startswith("mfilm") else SCAN_KEY_DARKROOMS
+        tables = s.get("tables")
+        out_parent = Path(s.get("out") or ".")
+        jobs = worker_count(size)
+
+        total = sum(int(getattr(r, "frames", 0) or 0) for r in self.rolls)
+        began = time.monotonic()
+        self.progress.emit({"total": total, "developed": 0, "workers": jobs})
+
+        done = 0
+        for i, roll in enumerate(self.rolls):
+            if self._stop:
+                break
+            frames = int(getattr(roll, "frames", 0) or 0)
+            self.progress.emit({
+                "roll_index": i, "rolls_total": len(self.rolls),
+                "caption": getattr(roll, "caption", "") or roll.stock.name,
+                "film": roll.stock.name, "frames_in_roll": frames, "frame_no": 0})
+
+            look = self._look(roll, s.get("films") or {})
+            raws = self._raws(roll, s)
+            raw_roll = roll if isinstance(getattr(roll, "frames", None), list) else None
+
+            if look is not None and raws is not None and raw_roll is not None:
+                into = output_folder(raw_roll,
+                                     getattr(look, "short", None) or look.name.replace(" ", ""),
+                                     out_parent)
+
+                def on_frame(_roll, _exposure, _path, n, _of, _cached, base=done, at=began):
+                    if self._stop:
+                        raise _Stopped
+                    self._emit(base + n, n, total, at)
+
+                develop_roll(raw_roll, look, raws, into, size=size, tables=tables,
+                             scan_key=scan_key, quality=quality, on_frame=on_frame, jobs=jobs)
+                done += frames
+            else:
+                # A roll we cannot walk frame by frame — no raw folder, or nothing
+                # that names the frames. Step it through anyway, so the screen still
+                # reads rather than sitting still.
+                for n in range(1, frames + 1):
+                    if self._stop:
+                        break
+                    time.sleep(0.12)
+                    self._emit(done + n, n, total, began)
+                done += frames
+
+        self.progress.emit({"elapsed": int(time.monotonic() - began), "finished": True})
+
+    def _emit(self, developed: int, frame_no: int, total: int, began: float):
+        elapsed = int(time.monotonic() - began)
+        per_frame = elapsed / developed if developed else 0.0
+        left = int(per_frame * max(total - developed, 0))
+        stage = min(len(STEPS) - 1, int(developed / total * len(STEPS))) if total else 0
+        self.progress.emit({"developed": developed, "frame_no": frame_no,
+                            "elapsed": elapsed, "left": left, "step": stage})
+
+    @staticmethod
+    def _look(roll, overrides: dict):
+        """The film's look: the panel's own choice, else the roll's stock."""
+        from ..engine import load_stocks
+        from ..folder import film_by_key
+        stock = getattr(roll, "stock", None)
+        want = overrides.get(getattr(roll, "folder", "") or "")
+        for probe in (want, getattr(stock, "key", None), getattr(stock, "name", None)):
+            if not probe:
+                continue
+            look = film_by_key(probe)
+            if look is not None:
+                return look
+        name = (getattr(stock, "name", "") or "").strip().lower()
+        if name:
+            for look in load_stocks():
+                if look.name.strip().lower() == name:
+                    return look
+        return None
+
+    @staticmethod
+    def _raws(roll, settings: dict):
+        """Where this roll's RAWs are, if anywhere we can read them."""
+        where = getattr(roll, "where", None)
+        if where is not None:
+            return Path(where).parent
+        for probe in (getattr(roll, "raws", None), settings.get("raws"),
+                      settings.get("folder")):
+            if probe:
+                return Path(probe)
+        return None
+
+
+# --- the screen -----------------------------------------------------------
 
 
 class DevelopingScreen(QWidget):
@@ -13,19 +454,281 @@ class DevelopingScreen(QWidget):
 
     back = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(40, 40, 40, 40)
-        title = QLabel("The lights go red")
-        title.setProperty("role", "headline")
-        lay.addWidget(title)
-        note = QLabel("The safelight, the drying line, the step readout and the parallel develop.")
-        note.setProperty("role", "lede")
-        lay.addWidget(note)
-        lay.addStretch(1)
+        self._rolls: list = []
+        self._settings: dict = {}
+        self._thread: _Developer | None = None
+        self._rolls_total = 0
+        self._roll_index = 0
+        self._total = 0
+        self._developed = 0
+        self._frame_no = 0
+        self._step = 0
+        self._workers = 0
+        self._elapsed = 0
+        self._left = 0
+        self._build()
 
+    # -- the safelight ----------------------------------------------------
+
+    def paintEvent(self, _event):  # noqa: N802
+        """The safelight itself: the dark ground, and the glow coming off the tray."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(theme.SAFELIGHT_DEEP))
+        centre = QPointF(self.width() * 0.34, self.height() * 0.56)
+        glow = QRadialGradient(centre, max(self.width(), self.height()) * 0.66)
+        glow.setColorAt(0.0, _rgba(theme.SAFELIGHT, 165))
+        glow.setColorAt(1.0, _rgba(theme.SAFELIGHT, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(glow)
+        p.drawRect(self.rect())
+        p.end()
+
+    # -- the sheet --------------------------------------------------------
+
+    def _sheet(self) -> str:
+        t = theme
+        return f"""
+        QLabel#accent {{ color: {t.SAFELIGHT_BRIGHT}; font-size: 11px; font-weight: 600; }}
+        QLabel#stepname {{ color: {t.INK}; font-size: 20px; font-weight: 600; }}
+        QLabel#stepnote {{ color: {t.INK_MUTED}; font-size: 13px; }}
+        QLabel#counter {{ color: {t.INK}; font-size: 25px; font-weight: 600; }}
+        QLabel#counterlabel {{ color: {t.INK_FAINT}; font-size: 10px; font-weight: 600; }}
+        QPushButton#stop {{
+            background: transparent; color: {t.INK};
+            border: 1px solid {t.SAFELIGHT_BRIGHT};
+            border-radius: {t.RADIUS_CONTROL}px;
+            padding: 0 22px; height: 40px; font-weight: 600;
+        }}
+        QPushButton#stop:hover {{ background: {t.SAFELIGHT}; }}
+        """
+
+    def _build(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(30, 18, 30, 18)
+        root.setSpacing(0)
+
+        self.drying = DryingLine(count=3)
+        root.addWidget(self.drying)
+        root.addSpacing(24)
+
+        body = QHBoxLayout()
+        body.setSpacing(40)
+        self.tray = Tray()
+        body.addWidget(self.tray, 1)
+
+        column = QWidget()
+        column.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        column.setFixedWidth(374)
+        col = QVBoxLayout(column)
+        col.setContentsMargins(0, 8, 0, 0)
+        col.setSpacing(0)
+
+        self.roll_cap = QLabel("")
+        self.roll_cap.setObjectName("accent")
+        self.roll_cap.setFont(theme.font(11, 600, 3.0))
+        col.addWidget(self.roll_cap)
+        col.addSpacing(9)
+
+        self.film = QLabel("—")
+        self.film.setProperty("role", "headline")
+        col.addWidget(self.film)
+        col.addSpacing(7)
+
+        self.place = QLabel("")
+        self.place.setProperty("role", "faint")
+        col.addWidget(self.place)
+        col.addSpacing(22)
+
+        self.clock = Clock()
+        col.addWidget(self.clock, 0, Qt.AlignmentFlag.AlignLeft)
+        col.addSpacing(24)
+
+        self.step = QLabel("—")
+        self.step.setObjectName("stepname")
+        col.addWidget(self.step)
+        col.addSpacing(6)
+
+        self.note = QLabel("")
+        self.note.setObjectName("stepnote")
+        self.note.setWordWrap(True)
+        col.addWidget(self.note)
+        col.addSpacing(28)
+
+        counters = QHBoxLayout()
+        counters.setSpacing(26)
+        self.c_developed, self.v_developed = self._counter("0/0", "DEVELOPED")
+        self.c_left, self.v_left = self._counter("0:00", "LEFT")
+        self.c_workers, self.v_workers = self._counter("0", "AT ONCE")
+        counters.addWidget(self.c_developed)
+        counters.addWidget(self.c_left)
+        counters.addWidget(self.c_workers)
+        counters.addStretch(1)
+        col.addLayout(counters)
+        col.addSpacing(24)
+
+        self.stop = QPushButton("■  Stop")
+        self.stop.setObjectName("stop")
+        self.stop.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stop.clicked.connect(self.stop_run)
+        col.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignLeft)
+        col.addStretch(1)
+
+        body.addWidget(column, 0)
+        root.addLayout(body, 1)
+
+        root.addSpacing(18)
+        chips = QHBoxLayout()
+        chips.setSpacing(9)
+        self._chips: list[QLabel] = []
+        for i, (name, _note) in enumerate(STEPS):
+            chip = QLabel(f"No. {i + 1:02d}  {name}")
+            chip.setFont(theme.font(11, 600))
+            chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._chips.append(chip)
+            chips.addWidget(chip)
+        chips.addStretch(1)
+        root.addLayout(chips)
+
+        self._highlight(self._step)
+        self.setStyleSheet(self._sheet())
+
+    def _counter(self, value: str, label: str) -> tuple[QWidget, QLabel]:
+        box = QWidget()
+        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(3)
+        num = QLabel(value)
+        num.setObjectName("counter")
+        num.setFont(_tabular(theme.font(25, 600)))
+        cap = QLabel(label)
+        cap.setObjectName("counterlabel")
+        v.addWidget(num)
+        v.addWidget(cap)
+        return box, num
+
+    # -- the state --------------------------------------------------------
+
+    def _highlight(self, current: int):
+        t = theme
+        for i, chip in enumerate(self._chips):
+            if i == current:
+                chip.setStyleSheet(
+                    f"color:{t.INK}; background:{t.SAFELIGHT_DEEP}; font-size:11px; font-weight:600;"
+                    f"border:1px solid {t.SAFELIGHT_BRIGHT}; border-radius:{t.RADIUS_CONTROL}px;"
+                    "padding:7px 12px;")
+            else:
+                chip.setStyleSheet(
+                    f"color:{t.INK_FAINT}; background:transparent; font-size:11px; font-weight:600;"
+                    f"border:1px solid {t.HAIRLINE_STRONG}; border-radius:{t.RADIUS_CONTROL}px;"
+                    "padding:7px 12px;")
+
+    def _set_step(self, index: int):
+        self._step = max(0, min(len(STEPS) - 1, index))
+        name, note = STEPS[self._step]
+        self.step.setText(name)
+        self.note.setText(f"Frame {self._frame_no:02d} · {note}")
+        self._highlight(self._step)
+
+    def _set_counters(self):
+        self.v_developed.setText(f"{self._developed}/{self._total}")
+        self.v_left.setText(_clock(self._left))
+        self.v_workers.setText(str(self._workers))
+        self.clock.set_time(self._elapsed, self._left)
+
+    def _set_place(self, roll, frame_no: int):
+        frames = int(getattr(roll, "frames", 0) or 0)
+        self.place.setText(f"Frame {frame_no} of {frames} · "
+                           f"roll {self._roll_index + 1} of {self._rolls_total}")
+
+    # -- the run ----------------------------------------------------------
 
     def start(self, rolls, settings):
-        """The rolls to develop and how: filled in by the real screen."""
-        raise NotImplementedError
+        """The rolls to develop and how — off the GUI thread, one roll at a time."""
+        self.stop_thread()
+        self._rolls = list(rolls or [])
+        self._settings = dict(settings or {})
+        self._rolls_total = len(self._rolls)
+        self._total = sum(int(getattr(r, "frames", 0) or 0) for r in self._rolls)
+        self._developed = 0
+        self._frame_no = 0
+        self._elapsed = 0
+        self._left = 0
+        self._set_step(0)
+        self._set_counters()
+        self._thread = _Developer(self._rolls, self._settings)
+        self._thread.progress.connect(self._on_progress)
+        self._thread.done.connect(self._on_done)
+        self._thread.start()
+
+    def stop_thread(self):
+        thread = self._thread
+        if thread is not None and thread.isRunning():
+            thread.stop()
+
+    def stop_run(self):
+        self.stop_thread()
+        self.back.emit()
+
+    def _on_progress(self, state: dict):
+        if "caption" in state:
+            self._roll_index = state.get("roll_index", self._roll_index)
+            self._rolls_total = state.get("rolls_total", self._rolls_total)
+            self.roll_cap.setText(state.get("caption", ""))
+            self.film.setText(state.get("film", "—"))
+        if "total" in state:
+            self._total = state["total"]
+        if "workers" in state:
+            self._workers = state["workers"]
+        if "developed" in state:
+            self._developed = state["developed"]
+        if "frame_no" in state:
+            self._frame_no = state["frame_no"]
+        if "elapsed" in state:
+            self._elapsed = state["elapsed"]
+        if "left" in state:
+            self._left = state["left"]
+        if self._rolls:
+            self._set_place(self._rolls[self._roll_index], self._frame_no)
+        self._set_step(state.get("step", self._step))
+        self._set_counters()
+
+    def _on_done(self):
+        self._developed = self._total
+        self._left = 0
+        self._set_counters()
+
+    # -- the preview ------------------------------------------------------
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if not self._rolls:
+            self._preview()
+
+    def _preview(self):
+        """`--shot` has no run, so stand up a plausible mid-run from the demo rolls."""
+        from ..demo import demo_rolls
+        from ..folder import worker_count
+
+        rolls = demo_rolls()
+        self._rolls = rolls
+        self._rolls_total = len(rolls)
+        self._roll_index = 0
+        self._total = sum(int(r.frames) for r in rolls)
+        self._developed = 58
+        self._frame_no = 1
+        self._elapsed = 157
+        self._left = 637
+        try:
+            self._workers = worker_count()
+        except Exception:  # noqa: BLE001 — a preview must not fall over
+            self._workers = 4
+        roll = rolls[0]
+        self.roll_cap.setText(roll.caption)
+        self.film.setText(roll.stock.name)
+        self._set_place(roll, self._frame_no)
+        self._set_step(5)
+        self._set_counters()

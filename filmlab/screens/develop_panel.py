@@ -1,325 +1,646 @@
 """Develop — the panel over the rolls.
 
-app.py's own note says it: Develop is not a screen of its own but a panel over the rolls,
-which is how Darkrooms does it and how it reads best — you are still looking at the rolls
-while you choose what to do with them. So this is a frame a `RollsScreen` puts against its
-right edge, and it is the one place the engine's vocabulary belongs in the interface: the
-size of a picture, the quality of a file, how many pictures at once.
+Develop is not a screen of its own, and app.py's own note says why: you are still
+looking at the rolls while you choose what becomes of them. So this is a frame
+laid over them rather than a route between them — a dimmed ground with the panel
+in the middle of it, which is how Darkrooms shows it too. The panel is a child of
+whatever is behind it, so the hook that shows it has to hand it the whole area it
+is to dim.
 
-What it carries is Darkrooms' own list, in its own order: the roll assignments, where the
-pictures are saved, the picture's settings, the speed, and Start developing. The speed
-caption is not a slogan — it is `folder.worker_count` asked for this size, with the cores
-and the memory it read to decide.
+What it carries is Darkrooms' own list in its own order: which film each roll is,
+where the pictures are saved, what the picture is, how fast to go, and Start
+developing. Every setting is the engine's vocabulary rather than a paraphrase of
+it — `engine.develop.Size`, a JPEG quality, and the stock keys
+`engine.load_stocks` hands out — so a choice made here means the same thing to
+the run that acts on it. The speed is not a slogan either: the caption under
+Gentle, Balanced and Fast is `folder.worker_count` asked for the size on show,
+with the cores and the memory it read to answer.
+
+`started` carries the rolls and a settings dict the develop run already
+understands: `out` and `tables` (a `Path` or `None`), `size`, `quality`, `key`,
+and `films` — a roll's own name to the film key chosen for it.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame,
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                               QVBoxLayout, QWidget)
+                               QSlider, QVBoxLayout, QWidget)
 
 from .. import theme
-from ..model import Roll
+from ..model import Roll, human_bytes
+from ..widgets.tick import Tick
 
-#: the sizes as Darkrooms names them, in the engine's own enum
-SIZES = (("full", "Full size"), ("half", "Half size"))
-QUALITIES = (100, 95, 92, 85)
-STOPS = (-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0)
+#: the frame the reference screenshots were made from, so Full can say what it
+#: means in pixels. Half is that frame with two sensor pixels to a print pixel —
+#: the engine's `Size.LARGE`, and both halves of the sentence are true of it.
+FRAME = (5184, 3456)
+HALF = (FRAME[0] // 2, FRAME[1] // 2)
+
+#: the two sizes the panel offers, as Darkrooms names them, against the engine's
+#: own `Size`: Full is one to one and Half is half each way.
+SIZES = (
+    ("full", "Full size", f"{FRAME[0]} x {FRAME[1]}", "every pixel of the RAW"),
+    ("half", "Half size", f"{HALF[0]} x {HALF[1]}", "half of it each way, and quicker"),
+)
+
+#: the exposure ladder, in stops, the camera's own judgement in the middle of it
+STOPS = (2.0, 1.5, 1.0, 0.5, 0.0, -0.5, -1.0, -1.5, -2.0)
+
+#: where the prints go when nothing has been chosen: beside the frames, which is
+#: the engine's own default (`folder.process` with no `out`)
+DEST_NONE = "Beside the frames they came from"
+
+#: the panel is the one place a raised surface is allowed, and this is how wide
+#: it gets before the window is too narrow for it
+CARD_WIDTH = 640
+CARD_MARGIN = 96
+
+# -- the two controls Qt does not draw the way this design wants -------------
+
+_COMBO_SHEET = f"""
+QComboBox {{
+    background: {theme.SURFACE_RAISED};
+    color: {theme.INK};
+    border: 1px solid {theme.HAIRLINE_STRONG};
+    border-radius: {theme.RADIUS_CONTROL}px;
+    padding: 0 10px;
+    min-height: 34px;
+}}
+QComboBox:hover {{ border-color: {theme.INK_FAINT}; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox QAbstractItemView {{
+    background: {theme.SURFACE};
+    color: {theme.INK};
+    border: 1px solid {theme.HAIRLINE_STRONG};
+    selection-background-color: {theme.AMBER};
+    selection-color: {theme.AMBER_INK};
+    outline: none;
+}}
+"""
+
+_SLIDER_SHEET = f"""
+QSlider {{ background: transparent; }}
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {theme.HAIRLINE};
+    border-radius: 2px;
+}}
+QSlider::sub-page:horizontal {{
+    height: 4px;
+    background: {theme.HAIRLINE_STRONG};
+    border-radius: 2px;
+}}
+QSlider::handle:horizontal {{
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+    background: {theme.AMBER};
+}}
+QSlider::handle:horizontal:hover {{ background: {theme.AMBER_HI}; }}
+"""
 
 
-def _rule(parent_layout):
-    line = QFrame()
-    line.setProperty("role", "hairline-top")
-    line.setFixedHeight(1)
-    parent_layout.addWidget(line)
+def _label(text: str = "", role: str = "lede") -> QLabel:
+    """A label in one of the theme's roles, wrapping rather than widening.
 
-
-def _label(text: str, role: str = "label") -> QLabel:
+    Wrapping is not decoration: a label that will not wrap reports its whole text
+    as its minimum width, and neither a scroll area nor the panel will shrink a
+    child below its minimum, so one long caption would set the width of the card.
+    """
     lab = QLabel(text)
     lab.setProperty("role", role)
-    # always: a label that will not wrap reports its whole text as its minimum width, and
-    # inside a scroll area that minimum becomes the panel's width, so every caption written
-    # into the body would be clipped at the edge rather than wrapped
     lab.setWordWrap(True)
     return lab
 
 
-class SettingRow(QWidget):
-    """A name, a control, and a line of prose under it that says what it means."""
+def _rule() -> QFrame:
+    """A hairline. Grouping is done with these, never with a box."""
+    line = QFrame()
+    line.setProperty("role", "hairline-top")
+    line.setFixedHeight(1)
+    return line
 
-    def __init__(self, name: str, control: QWidget, note: str, parent=None):
+
+def _combo(items: list[tuple[str, str]], current: str = "") -> QComboBox:
+    box = QComboBox()
+    box.setCursor(Qt.CursorShape.PointingHandCursor)
+    box.setStyleSheet(_COMBO_SHEET)
+    # a combo's minimum width is its longest item's, and that would be the width
+    # of the panel: say how much of an item to measure instead
+    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(12)
+    for key, name in items:
+        box.addItem(name, key)
+    index = box.findData(current)
+    if index >= 0:
+        box.setCurrentIndex(index)
+    return box
+
+
+def machine() -> tuple[int, int | None]:
+    """The cores and the memory the speed caption is allowed to name.
+
+    Read the way `folder.worker_count` reads them, so the caption and the run
+    cannot disagree about the machine they are both talking about.
+    """
+    cores = os.cpu_count() or 1
+    try:
+        with open("/proc/meminfo") as fh:
+            total_mb = next(int(line.split()[1]) for line in fh
+                            if line.startswith("MemTotal")) // 1024
+    except (OSError, StopIteration, ValueError):
+        return cores, None
+    return cores, total_mb // 1024
+
+
+def workers_for(size, speed: str, cores: int) -> int:
+    """What Gentle, Balanced and Fast mean, in frames at a time.
+
+    Balanced is the machine's own answer — `worker_count`, sized on the memory it
+    read — and the other two are the two ends of it: one frame, or one a core.
+    """
+    if speed == "gentle":
+        return 1
+    if speed == "fast":
+        return max(1, cores)
+    from ..folder import worker_count
+    try:
+        return worker_count(size, cores)
+    except (OSError, StopIteration, ValueError):
+        return 1
+
+
+def free_space(dest: str) -> str:
+    """How much room the pictures have, read from the filesystem.
+
+    A destination that is not there yet — which is every first run — is asked
+    about at its nearest existing parent, because a folder that does not exist
+    has the free space of the folder it will be made in.
+    """
+    where = Path(dest).expanduser() if dest else Path.cwd()
+    while where != where.parent and not where.is_dir():
+        where = where.parent
+    try:
+        return f"{human_bytes(shutil.disk_usage(where).free)} free"
+    except OSError:
+        return ""
+
+
+def size_of(key: str):
+    """The engine's own `Size` for what the panel is showing."""
+    from ..engine.develop import Size
+    return Size.FULL if key == "full" else Size.LARGE
+
+
+def roll_id(roll: Roll) -> str:
+    """What a roll is called when something has to name it.
+
+    The roll has no number of its own in the model — that lives in the card's
+    record — so its folder is what it is: `Nov1123 CineStill800T`, the name it
+    will be developed into and the one the panel already shows for it.
+    """
+    return roll.folder or roll.caption
+
+
+class TickRow(QWidget):
+    """A drawn tick with a name beside it, and the line under it that says what
+    the name means. The tick is `widgets.tick`, so it is the same 20-pixel amber
+    square here as on a roll card, on every platform."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, text: str, note: str = "", checked: bool = False, parent=None):
         super().__init__(parent)
-        lay = QVBoxLayout(self)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(3)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        name_label = _label(name)
-        name_label.setFixedWidth(96)
-        top.addWidget(name_label, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(control, 1)
-        lay.addLayout(top)
+        lay.setSpacing(12)
+        self.tick = Tick(checked, 20)
+        self.tick.toggled.connect(self.toggled.emit)
+        lay.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignTop)
+        column = QVBoxLayout()
+        column.setContentsMargins(0, 1, 0, 0)
+        column.setSpacing(2)
+        self.name = QLabel(text)
+        column.addWidget(self.name)
         if note:
-            note_label = _label(note, "faint")
-            note_label.setWordWrap(True)
-            lay.addWidget(note_label)
+            column.addWidget(_label(note, "faint"))
+        column.addStretch(1)
+        lay.addLayout(column, 1)
+
+    def isChecked(self) -> bool:  # noqa: N802 — Qt's own spelling
+        return self.tick.isChecked()
+
+    def setChecked(self, on: bool):  # noqa: N802 — Qt's own spelling
+        self.tick.setChecked(on)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.tick.toggle()
 
 
-class DevelopPanel(QFrame):
-    """The develop settings for the rolls that have been picked."""
+class RollRow(QWidget):
+    """One roll, and the film it is to be developed as.
+
+    The caption beside the list is the roll's own — the film its log names, its
+    number and date, how many pictures, and the folder they are in — so the
+    assignment can be checked against something other than the list it came from.
+    """
+
+    def __init__(self, roll: Roll, films: list[tuple[str, str]], parent=None):
+        super().__init__(parent)
+        self.roll = roll
+        photos = f"{roll.frames} photo" + ("" if roll.frames == 1 else "s")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(14)
+        self.film = _combo(films, roll.stock.key)
+        self.film.setFixedWidth(196)
+        lay.addWidget(self.film, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(_label(f"{roll.stock.name}  —  {roll.caption}  ·  "
+                             f"{photos}  ·  {roll.folder}", "faint"),
+                      1, Qt.AlignmentFlag.AlignVCenter)
+
+    def film_key(self) -> str:
+        return self.film.currentData()
+
+
+class DevelopPanel(QWidget):
+    """The develop settings for the rolls that were picked, over the rolls."""
 
     started = Signal(list, dict)
+    closed = Signal()
+    #: the rolls screen in the tree today listens for this one; the two are the
+    #: same event, and the panel emits both so either hook can drop it in
     dismissed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setProperty("role", "rail")
-        self.setObjectName("developPanel")
         self.rolls: list[Roll] = []
         self.dest = ""
+        self.tables: Path | None = None      # left to the card unless a hook sets one
+        self._speed = "balanced"
+        self._rows: list[RollRow] = []
         self.hide()
+        # the panel is a translucent dim over what is behind it, so Qt must not
+        # paint the sheet's ground under it first: the ground goes on in paint
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(22, 16, 22, 16)
-        outer.setSpacing(10)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addStretch(1)
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.addStretch(1)
+        self.card = QFrame()
+        self.card.setProperty("role", "card")
+        middle.addWidget(self.card, 0, Qt.AlignmentFlag.AlignVCenter)
+        middle.addStretch(1)
+        outer.addLayout(middle)
+        outer.addStretch(1)
+
+        card = QVBoxLayout(self.card)
+        card.setContentsMargins(26, 20, 26, 20)
+        card.setSpacing(0)
 
         head = QHBoxLayout()
-        title = _label("Develop", "title")
-        head.addWidget(title)
+        head.setSpacing(12)
+        head.addWidget(_label("Develop", "title"))
         head.addStretch(1)
-        close = QPushButton("Close")
-        close.setProperty("role", "link")
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.clicked.connect(self._dismiss)
-        head.addWidget(close)
-        outer.addLayout(head)
-
-        _rule(outer)
+        self.close_btn = QPushButton("Close")
+        self.close_btn.setProperty("role", "link")
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.clicked.connect(self.dismiss)
+        head.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        card.addLayout(head)
+        card.addSpacing(14)
+        card.addWidget(_rule())
+        card.addSpacing(18)
 
         body = QWidget()
+        body.setObjectName("developBody")
         self.body = QVBoxLayout(body)
-        self.body.setContentsMargins(0, 0, 8, 0)
-        self.body.setSpacing(10)
-
-        # -- the rolls, and which film each of them is ----------------------
-        self.body.addWidget(_label("ROLLS"))
-        self.assignments = QVBoxLayout()
-        self.assignments.setSpacing(8)
-        self.body.addLayout(self.assignments)
-        self.body.addWidget(_label("A roll the camera wrote its log for already knows its "
-                                   "film; the list is here because a log can be wrong.",
-                                   "faint"))
-
-        _rule(self.body)
-
-        # -- where the pictures go ------------------------------------------
-        self.body.addWidget(_label("SAVE IN"))
-        save_row = QHBoxLayout()
-        self.save_path = _label("", "lede")
-        self.save_path.setWordWrap(True)
-        save_row.addWidget(self.save_path, 1)
-        choose = QPushButton("Choose…")
-        choose.setCursor(Qt.CursorShape.PointingHandCursor)
-        choose.clicked.connect(self._choose_folder)
-        save_row.addWidget(choose, 0)
-        self.body.addLayout(save_row)
-        self.body.addWidget(_label("A folder named the way Darkrooms names it, "
-                                   "beside the frames it came from.", "faint"))
-
-        _rule(self.body)
-
-        # -- the picture -----------------------------------------------------
-        self.body.addWidget(_label("PICTURE"))
-
-        self.size = QComboBox()
-        for key, text in SIZES:
-            self.size.addItem(text, key)
-        self.body.addWidget(SettingRow("Size", self.size,
-                                       "Full size is every pixel of the RAW. Half size is "
-                                       "what Darkrooms calls half: fast, and softer."))
-
-        self.quality = QComboBox()
-        for q in QUALITIES:
-            self.quality.addItem(f"{q}", q)
-        self.quality.setCurrentIndex(QUALITIES.index(92))
-        self.body.addWidget(SettingRow("JPEG quality", self.quality,
-                                       "4:2:0, and 92 is a good place to stop."))
-
-        self.exposure = QComboBox()
-        for stop in STOPS:
-            self.exposure.addItem("as the camera judged" if stop == 0 else f"{stop:+.1f} stops",
-                                  stop)
-        self.exposure.setCurrentIndex(STOPS.index(0.0))
-        # a combo's minimum width is its longest item's, and a scroll area will not shrink
-        # a child below its minimum: without this the body stays wide and nothing wraps
-        for combo in (self.size, self.quality, self.exposure):
-            combo.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(12)
-        self.body.addWidget(SettingRow("Exposure", self.exposure,
-                                       "Brighter or darker than the camera judged a frame."))
-
-        self.date_on = QCheckBox("Date on the picture")
-        self.skip_done = QCheckBox("Skip pictures already developed")
-        self.skip_done.setChecked(True)
-        self.show_when_done = QCheckBox("Show the folder when done")
-        self.show_when_done.setChecked(True)
-        for box in (self.date_on, self.skip_done, self.show_when_done):
-            box.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.body.addWidget(box)
-
-        _rule(self.body)
-
-        # -- the speed -------------------------------------------------------
-        self.body.addWidget(_label("SPEED"))
-        speed_row = QHBoxLayout()
-        speed_row.setSpacing(6)
-        self._speed = "balanced"
-        self._speed_buttons = {}
-        for key, text in (("gentle", "Gentle"), ("balanced", "Balanced"), ("fast", "Fast")):
-            b = QPushButton(text)
-            b.setProperty("role", "tab")
-            b.setCheckable(True)
-            b.setChecked(key == "balanced")
-            b.setProperty("active", "true" if key == "balanced" else "false")
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _=False, k=key: self._set_speed(k))
-            self._speed_buttons[key] = b
-            speed_row.addWidget(b)
-        speed_row.addStretch(1)
-        self.body.addLayout(speed_row)
-        self.speed_note = _label("", "faint")
-        self.speed_note.setWordWrap(True)
-        self.body.addWidget(self.speed_note)
-
+        self.body.setContentsMargins(0, 0, 10, 0)   # room for the scrollbar
+        self.body.setSpacing(0)
+        self._build_body()
         self.body.addStretch(1)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(body)
-        outer.addWidget(scroll, 1)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setWidget(body)
+        # the card is the surface: nothing inside it may paint a ground of its own
+        self.scroll.viewport().setStyleSheet("background: transparent;")
+        card.addWidget(self.scroll, 1)
 
-        _rule(outer)
+        card.addSpacing(18)
+        card.addWidget(_rule())
+        card.addSpacing(16)
 
         foot = QHBoxLayout()
+        foot.setSpacing(14)
         self.count = _label("", "lede")
         foot.addWidget(self.count)
         foot.addStretch(1)
         self.start = QPushButton("Start developing")
         self.start.setProperty("role", "primary")
         self.start.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.start.clicked.connect(lambda: self.started.emit(self.rolls, self._settings()))
+        self.start.clicked.connect(self._start)
         foot.addWidget(self.start)
-        outer.addLayout(foot)
+        card.addLayout(foot)
 
-        self.size.currentIndexChanged.connect(self._refresh_speed)
-        self._refresh_speed()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    # -- the panel, top to bottom -----------------------------------------
+
+    def _build_body(self) -> None:
+        self.body.addWidget(_label("FILM FOR EACH ROLL", "label"))
+        self.body.addSpacing(12)
+        self.rows = QVBoxLayout()
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(10)
+        self.body.addLayout(self.rows)
+        self.body.addSpacing(20)
+        self.body.addWidget(_rule())
+        self.body.addSpacing(18)
+
+        # -- where the prints go ------------------------------------------
+        self.body.addWidget(_label("SAVE IN", "label"))
+        self.body.addSpacing(10)
+        save = QHBoxLayout()
+        save.setSpacing(14)
+        self.save_path = _label(DEST_NONE, "muted")
+        save.addWidget(self.save_path, 1)
+        change = QPushButton("Change…")
+        change.setProperty("role", "link")
+        change.setCursor(Qt.CursorShape.PointingHandCursor)
+        change.clicked.connect(self._choose)
+        save.addWidget(change, 0, Qt.AlignmentFlag.AlignTop)
+        self.body.addLayout(save)
+        self.body.addSpacing(6)
+        self.free = _label("", "faint")
+        self.body.addWidget(self.free)
+        self.body.addWidget(_label("A folder a roll, named as the roll is.", "faint"))
+        self.body.addSpacing(20)
+        self.body.addWidget(_rule())
+        self.body.addSpacing(18)
+
+        # -- the picture ---------------------------------------------------
+        self.body.addWidget(_label("PICTURE", "label"))
+        self.body.addSpacing(14)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(16)
+        row = 0
+
+        names = _label("Size", "label")
+        names.setFixedWidth(96)
+        grid.addWidget(names, row, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        sizes = QVBoxLayout()
+        sizes.setContentsMargins(0, 0, 0, 0)
+        sizes.setSpacing(8)
+        self._size_rows = {}
+        for key, name, pixels, note in SIZES:
+            tick_row = TickRow(name, f"{pixels}  ·  {note}", checked=key == "full")
+            tick_row.toggled.connect(lambda on, k=key: self._set_size(k, on))
+            self._size_rows[key] = tick_row
+            sizes.addWidget(tick_row)
+        grid.addLayout(sizes, row, 1)
+        row += 1
+
+        names = _label("JPEG quality", "label")
+        names.setFixedWidth(96)
+        grid.addWidget(names, row, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        quality = QVBoxLayout()
+        quality.setContentsMargins(0, 0, 0, 0)
+        quality.setSpacing(6)
+        line = QHBoxLayout()
+        line.setSpacing(14)
+        self.quality = QSlider(Qt.Orientation.Horizontal)
+        self.quality.setRange(0, 100)
+        self.quality.setValue(92)
+        self.quality.setSingleStep(1)
+        self.quality.setPageStep(5)
+        self.quality.setStyleSheet(_SLIDER_SHEET)
+        self.quality.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quality.valueChanged.connect(self._quality_changed)
+        line.addWidget(self.quality, 1)
+        self.quality_value = _label("92", "lede")
+        self.quality_value.setFixedWidth(28)
+        self.quality_value.setAlignment(Qt.AlignmentFlag.AlignRight
+                                        | Qt.AlignmentFlag.AlignVCenter)
+        line.addWidget(self.quality_value, 0, Qt.AlignmentFlag.AlignVCenter)
+        quality.addLayout(line)
+        quality.addWidget(_label("The scale runs to 100. 4:4:4 at 95 is a good place "
+                                 "to stop.", "faint"))
+        grid.addLayout(quality, row, 1)
+        row += 1
+
+        names = _label("Exposure", "label")
+        names.setFixedWidth(96)
+        grid.addWidget(names, row, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        exposure = QVBoxLayout()
+        exposure.setContentsMargins(0, 0, 0, 0)
+        exposure.setSpacing(6)
+        self.exposure = _combo([(f"{stop:+.1f}",
+                                 f"{stop:+.1f} stops" if stop else "as the camera judged")
+                                for stop in STOPS], "0.0")
+        self.exposure.setFixedWidth(196)
+        line = QHBoxLayout()
+        line.setSpacing(14)
+        line.addWidget(self.exposure, 0)
+        line.addStretch(1)
+        exposure.addLayout(line)
+        exposure.addWidget(_label("Brighter or darker than the camera judged.", "faint"))
+        grid.addLayout(exposure, row, 1)
+        self.body.addLayout(grid)
+        self.body.addSpacing(18)
+
+        self.date_on = TickRow("Date on the picture")
+        self.skip_done = TickRow("Skip pictures already developed", checked=True)
+        self.show_folder = TickRow("Show the folder when done", checked=True)
+        for box in (self.date_on, self.skip_done, self.show_folder):
+            self.body.addWidget(box)
+            self.body.addSpacing(10)
+        self.body.addSpacing(8)
+        self.body.addWidget(_rule())
+        self.body.addSpacing(18)
+
+        # -- how fast ------------------------------------------------------
+        self.body.addWidget(_label("SPEED", "label"))
+        self.body.addSpacing(14)
+        speed = QHBoxLayout()
+        speed.setSpacing(6)
+        self._speed_buttons: dict[str, QPushButton] = {}
+        for key, name in (("gentle", "Gentle"), ("balanced", "Balanced"), ("fast", "Fast")):
+            button = QPushButton(name)
+            button.setProperty("role", "tab")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, k=key: self.set_speed(k))
+            self._speed_buttons[key] = button
+            speed.addWidget(button)
+        speed.addStretch(1)
+        self.body.addLayout(speed)
+        self.body.addSpacing(10)
+        self.speed_note = _label("", "faint")
+        self.body.addWidget(self.speed_note)
+        self.set_speed("balanced")
 
     # -- data -------------------------------------------------------------
 
     def open(self, rolls: list[Roll], dest: str = "") -> None:
+        """Show over the rolls, with these selected.
+
+        `dest` is where the prints go; the hook passes what the card's source
+        said, and Change… replaces it. Everything else starts at its default.
+        """
         self.rolls = list(rolls)
-        self.dest = dest
-        while self.assignments.count():
-            item = self.assignments.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.deleteLater()
-        films = self._film_choices()
-        for roll in self.rolls:
-            self.assignments.addWidget(self._assignment_row(roll, films))
-        self.save_path.setText(self.dest or "beside the frames")
+        self.dest = str(dest or "")
+        self._fill_rows()
+        self.save_path.setText(self.dest or DEST_NONE)
+        self.free.setText(free_space(self.dest))
         self.count.setText(f"{sum(r.frames for r in self.rolls)} pictures to develop")
         self.start.setEnabled(bool(self.rolls))
+        self._refresh_speed()
         self.show()
         self.raise_()
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
 
-    def _film_choices(self):
-        """The engine's own list of stocks, so the panel and the develop agree."""
-        from ..engine import load_stocks
-        films = load_stocks()
-        return [(f.key, f.name) for f in films]
+    def dismiss(self) -> None:
+        """Put the panel away — the way out, beside Start developing."""
+        self.hide()
+        self.closed.emit()
+        self.dismissed.emit()
 
-    def _assignment_row(self, roll: Roll, films) -> QWidget:
-        row = QWidget()
-        lay = QVBoxLayout(row)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
-        caption = _label(f"{roll.stock.name}  —  {roll.date}  ·  "
-                         f"{roll.frames} photo{'s' if roll.frames != 1 else ''}  ·  "
-                         f"{roll.folder}", "faint")
-        caption.setWordWrap(True)
-        lay.addWidget(caption)
-        combo = QComboBox()
-        combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        combo.setMinimumContentsLength(16)
-        for key, name in films:
-            combo.addItem(name, key)
-        # the roll's own film first, if the engine knows it
-        wanted = getattr(roll.stock, "key", "")
-        index = combo.findData(wanted)
-        combo.setCurrentIndex(index if index >= 0 else 0)
-        combo.setProperty("roll", roll.folder)
-        lay.addWidget(combo)
-        return row
-
-    def _settings(self) -> dict:
-        from ..engine.develop import Size
-        size = Size.FULL if self.size.currentData() == "full" else Size.LARGE
-        films = [c.currentData() for c in self.findChildren(QComboBox)
-                 if c.property("roll")]
+    def settings(self) -> dict:
+        """What the develop run is asked for, in the engine's own terms."""
         return {
-            "size": size,
-            "quality": self.quality.currentData(),
+            "out": Path(self.dest) if self.dest else None,
+            "size": size_of(self._size_key()),
+            "quality": int(self.quality.value()),
             "key": "darkrooms",
-            "exposure": self.exposure.currentData(),
-            "date": self.date_on.isChecked(),
-            "skip": self.skip_done.isChecked(),
-            "show_folder": self.show_when_done.isChecked(),
-            "speed": self._speed,
-            "out": self.dest or None,
-            "films": films,
+            "tables": Path(self.tables) if self.tables else None,
+            "films": {roll_id(row.roll): row.film_key() for row in self._rows} or None,
         }
+
+    # -- the rolls --------------------------------------------------------
+
+    def _fill_rows(self) -> None:
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._rows = []
+        for roll in self.rolls:
+            row = RollRow(roll, self._stocks())
+            self.rows.addWidget(row)
+            self._rows.append(row)
+
+    def _stocks(self) -> list[tuple[str, str]]:
+        """The engine's own list of films, so the panel and the develop agree on
+        a key. If the table cannot be read, the rolls' own films will do."""
+        try:
+            from ..engine import load_stocks
+            films = [(look.key, look.name) for look in load_stocks()]
+        except (OSError, ValueError, KeyError):
+            films = []
+        have = {key for key, _ in films}
+        for roll in self.rolls:
+            if roll.stock.key not in have:
+                films.append((roll.stock.key, roll.stock.name))
+                have.add(roll.stock.key)
+        return films
 
     # -- the little state -------------------------------------------------
 
-    def _set_speed(self, key: str) -> None:
+    def _size_key(self) -> str:
+        return "full" if self._size_rows["full"].isChecked() else "half"
+
+    def _set_size(self, key: str, on: bool) -> None:
+        """One size or the other: ticking one unticks the other."""
+        if not on:
+            self._size_rows[key].setChecked(True)
+            return
+        for other, row in self._size_rows.items():
+            if other != key:
+                row.setChecked(False)
+        self._refresh_speed()
+
+    def set_speed(self, key: str) -> None:
         self._speed = key
-        for k, button in self._speed_buttons.items():
-            button.setChecked(k == key)
-            button.setProperty("active", "true" if k == key else "false")
+        for other, button in self._speed_buttons.items():
+            button.setChecked(other == key)
+            button.setProperty("active", "true" if other == key else "false")
             button.style().unpolish(button)
             button.style().polish(button)
         self._refresh_speed()
 
-    def _refresh_speed(self) -> None:
-        """The caption is the machine's answer, not a promise: ask worker_count."""
-        from ..engine.develop import Size
-        from ..folder import worker_count
-        size = Size.FULL if self.size.currentData() == "full" else Size.LARGE
-        try:
-            workers = worker_count(size)
-        except Exception:                                       # noqa: BLE001
-            workers = 1
-        cores = os.cpu_count() or 1
-        if self._speed == "gentle":
-            workers = 1
-        elif self._speed == "fast":
-            workers = cores
-        self.speed_note.setText(
-            f"{workers} picture{'s' if workers != 1 else ''} at a time  ·  "
-            f"{cores} cores  ·  the rest is memory, which is what decides the number")
+    def _quality_changed(self, value: int) -> None:
+        self.quality_value.setText(str(value))
 
-    def _choose_folder(self) -> None:
+    def _refresh_speed(self) -> None:
+        """The caption is the machine's answer, not a promise: worker_count is
+        asked for the size on show, and the cores and the memory it read are
+        named beside it."""
+        cores, memory = machine()
+        planned = workers_for(size_of(self._size_key()), "balanced", cores)
+        workers = workers_for(size_of(self._size_key()), self._speed, cores)
+        caption = (f"{workers} picture" + ("" if workers == 1 else "s") + " at a time"
+                   f"  ·  {cores} cores")
+        if memory:
+            caption += f"  ·  {memory} GB memory"
+        if self._speed != "balanced" and planned != workers:
+            caption += f"  ·  this size has room for {planned}"
+        self.speed_note.setText(caption)
+
+    # -- the two ways out -------------------------------------------------
+
+    def _choose(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Save the pictures in", self.dest)
         if chosen:
             self.dest = chosen
             self.save_path.setText(chosen)
+            self.free.setText(free_space(chosen))
 
-    def _dismiss(self) -> None:
+    def _start(self) -> None:
+        if not self.rolls:
+            return
+        self.started.emit(list(self.rolls), self.settings())
         self.hide()
-        self.dismissed.emit()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        # a click on the dim ground, outside the panel, is a way out too
+        if not self.card.geometry().contains(event.position().toPoint()):
+            self.dismiss()
+
+    def keyPressEvent(self, event):  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.dismiss()
+        else:
+            super().keyPressEvent(event)
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self.card.setFixedWidth(max(360, min(CARD_WIDTH, self.width() - 2 * CARD_MARGIN)))
+        self.card.setMaximumHeight(max(280, self.height() - 2 * CARD_MARGIN))
+
+    # -- the dim ----------------------------------------------------------
+
+    def paintEvent(self, _event):  # noqa: N802
+        """The ground the panel sits on: the theme's own, held back so what is
+        behind it — the rolls — still reads as being there."""
+        p = QPainter(self)
+        ground = QColor(theme.GROUND)
+        ground.setAlphaF(0.72)
+        p.fillRect(self.rect(), ground)
+        p.end()
