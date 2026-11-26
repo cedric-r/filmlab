@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 from ..model import Roll, Source, short_name
+from .develop_panel import DevelopPanel
 from ..widgets.canister import Canister
 from ..widgets.filmstrip import FilmStrip
 from ..widgets.tick import Tick
@@ -198,6 +199,7 @@ class RollsScreen(QWidget):
     """The rolls, and the two things that can be done with them."""
 
     develop_requested = Signal(list)
+    develop_with = Signal(list, dict)
     another_source = Signal()
 
     def __init__(self, parent=None):
@@ -269,12 +271,34 @@ class RollsScreen(QWidget):
         bar_lay.addWidget(clear)
         self.develop_btn = QPushButton("Develop…")
         self.develop_btn.setProperty("role", "primary")
-        self.develop_btn.clicked.connect(
-            lambda: self.develop_requested.emit(self.selected()))
+        self.develop_btn.clicked.connect(self.open_develop)
         bar_lay.addWidget(self.develop_btn)
         right.addWidget(bar)
 
         root.addLayout(right, 1)
+
+        # the Develop panel: not a screen, a frame over the rolls, so it is a child
+        # here and is placed against the right edge rather than laid out
+        self.panel = DevelopPanel(self)
+        self.panel.started.connect(self.develop_with.emit)
+        self.panel.dismissed.connect(self._refresh_bar)
+
+    # -- the develop panel ------------------------------------------------
+
+    def open_develop(self) -> None:
+        """Open the panel for whatever is ticked, or for everything if nothing is."""
+        if not self.selected():
+            self.set_selected(self.rolls)
+        self.panel.open(self.selected(), self.source.dest)
+
+    def close_develop(self) -> None:
+        self.panel.hide()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        width = min(470, max(360, self.width() // 3))
+        self.panel.setGeometry(self.width() - width, 0, width, self.height())
+        self.panel.raise_()
 
     # -- data -------------------------------------------------------------
 

@@ -20,10 +20,16 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
 from . import theme
 from .model import Roll, Source
 from .screens.connect import ConnectScreen
+from .screens.develop_panel import DevelopPanel
+from .screens.developing import DevelopingScreen
+from .screens.films import FilmsScreen
+from .screens.lights import LightsScreen
 from .screens.placeholder import PlaceholderScreen
 from .screens.rolls import RollsScreen
 
-ROUTES = ("connect", "rolls", "developing", "lights")
+#: the four screens in the stack, then the two routes that are not screens of their
+#: own: `films` is a modal, and `develop` is a panel over the rolls
+ROUTES = ("connect", "rolls", "developing", "lights", "films", "develop")
 _VERSION = "0.0.1"
 
 
@@ -105,21 +111,15 @@ class MainWindow(QMainWindow):
 
         self.connect = ConnectScreen()
         self.rolls = RollsScreen()
-        self.developing = PlaceholderScreen(
-            "The lights go red",
-            "Not built yet.\nThe safelight, the drying line, the step readout and "
-            "the parallel develop.",
-        )
-        self.lights = PlaceholderScreen(
-            "Lights on",
-            "Not built yet.\nThe contact sheets, the roll folders and the "
-            "developed rolls.",
-        )
-        for w in (self.connect, self.rolls, self.developing, self.lights):
+        self.developing = DevelopingScreen()
+        self.lights = LightsScreen()
+        self.films = FilmsScreen()
+        for w in (self.connect, self.rolls, self.developing, self.lights, self.films):
             self.stack.addWidget(w)
 
         self.connect.open_folder.connect(self.show_demo_or_rolls)
         self.rolls.develop_requested.connect(self._develop)
+        self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.lights.back.connect(lambda: self.go("rolls"))
 
@@ -147,13 +147,18 @@ class MainWindow(QMainWindow):
         else:
             self.header.set_state("NO SOURCE")
 
-    def _develop(self, rolls: list[Roll]):
+    def _develop(self, rolls: list[Roll], settings: dict | None = None):
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
+        self.developing.start(rolls, settings or {})
         self.go("developing")
 
     # -- routing ----------------------------------------------------------
 
     def go(self, name: str):
+        if name == "develop":
+            # the panel is drawn over the rolls, so the rolls are what the stack shows
+            self.rolls.open_develop()
+            name = "rolls"
         self.stack.setCurrentIndex(ROUTES.index(name))
 
 
