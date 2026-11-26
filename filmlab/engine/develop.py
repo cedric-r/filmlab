@@ -391,7 +391,7 @@ class Develop:
         """
         recip = np.zeros(256, dtype=np.int64)
         recip[1:] = 65536 // np.arange(1, 256)
-        cam = np.zeros(sums.shape, dtype=np.int64)
+        cam = np.zeros(sums.shape, dtype=np.int32)   # 0..4697 measured; the C has uint16
         for c in range(3):
             nc = n[..., c]
             safe = np.clip(np.where((nc > 0) & (nc < 256), nc, 1), 0, 255)
