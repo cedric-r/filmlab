@@ -72,21 +72,28 @@ def size_of(what) -> Size:
 
 GW, GH = 180, 120                       # the halation grid: the print's quarters
 
-#: How many rows of the print `_finish` works at once -- a *cache* size, and one
-#: that was measured rather than reasoned about. The guess going in was that the
-#: per-row loop was numpy call overhead; it is not (82,000 calls at a couple of
-#: microseconds is 0.15s of a Full frame's 11). What the block really sets is how
-#: much of itself a pass has to keep in hand, and at Full that is the resource in
-#: short supply: 64 rows is 5.6 MB an array, past the cache, and four frames at
-#: once pay 40 seconds for it. Four rows is 350 KB and is inside it.
+#: How many rows of the print `_finish` works at once. A trade, and measured both
+#: times it has been measured, because the thing being traded changed.
 #:
-#:   64 rows   172.6s four at a time   186.5s one at a time
-#:   16 rows   140.3s
-#:    4 rows   131.1s                   180.2s
-#:   one row   131.2s                   193.7s
+#: It was 4 while each pass was a row of its own and the block decided how many bytes
+#: a pass had to hold: 64 rows is 5.6 MB an array, past the cache at Full, and four
+#: frames at once paid forty seconds for that. Then the grain stopped blending each
+#: draw row once for every print row that leans on it, and started blending the
+#: window's rows once and applying the same taps down them -- so 2 * vx rows of every
+#: block are now blended twice, once for this block and once for the next, and the
+#: block size buys that fraction rather than the cache: 22/16 of the work at 16 rows
+#: against 10/4 at four.
 #:
-#: All of those print the same bytes, which `tools/check-print.py` holds.
-BLOCK_ROWS = 4
+#:   rows   _finish at Full   the grain in it
+#:      4         8.33s             3.71s
+#:     16         7.63s             3.22s
+#:     64         8.07s             3.23s
+#:
+#: 16 sits between the two: little enough redundancy to be worth paying, little enough
+#: of itself to stay in cache. All three print the same bytes from the same draws --
+#: the row blend is recomputed, never approximated -- which `tools/check-print.py`
+#: holds at whichever size this is.
+BLOCK_ROWS = 16
 
 # What the scanner brings the frame's key to, and **the two programs do not agree
 # on it: this is all of their difference on a frame.** mfilm keys to 0.11 --
@@ -484,6 +491,18 @@ class Develop:
             xs = np.arange(-vx, w + vx, dtype=np.int64)
             draws = [draw(self.seed, xs[None, :], np.arange(-vx, h + vx, dtype=np.int64)[:, None], f)
                      for f in range(nf)]
+            # taken once for the frame and reused for every block, because everything the grain
+            # does is read-once arithmetic on values that are wanted for a moment: k is one draw's
+            # two passes done, rb the window of row-blended draws under it, and the rest are the
+            # steps of the mix and of the luma. Blocks are cut from these, never allocated, so
+            # the cost of a pass is the pass and not the array it used to leave behind.
+            k_buf = np.empty((nf, BLOCK_ROWS, w), dtype=np.int32)
+            rb_buf = np.empty((BLOCK_ROWS + 2 * vx, w), dtype=np.int32)
+            scratch = np.empty((BLOCK_ROWS, w), dtype=np.int32)
+            scratch_row = np.empty(w, dtype=np.int32)
+            luma = np.empty((BLOCK_ROWS, w), dtype=np.int32)
+            work32 = np.empty((BLOCK_ROWS, w), dtype=np.int32)
+            work64 = np.empty((BLOCK_ROWS, w), dtype=np.int64)
 
         for y0 in range(0, h, BLOCK_ROWS):
             y1 = min(y0 + BLOCK_ROWS, h)
@@ -503,47 +522,89 @@ class Develop:
                 rgb[y0:y1] = out
                 continue
             o = out.astype(np.int32)          # mfilm's `int`: 255 * 256 at the widest, in `l`
-            l = (o[..., 0] * 54 + o[..., 1] * 183 + o[..., 2] * 19) >> 8
-            wgt = grain_weight(l)
-            k = []
+            lum = luma[:nb, :]
+            w32 = work32[:nb, :]
+            w64 = work64[:nb, :]
+            # `grain_weight(l)`, the luma landing in its own buffer instead of in five of them
+            np.multiply(o[..., 0], 54, out=lum)
+            np.multiply(o[..., 1], 183, out=w32)
+            np.add(lum, w32, out=lum)
+            np.multiply(o[..., 2], 19, out=w32)
+            np.add(lum, w32, out=lum)
+            np.right_shift(lum, 8, out=lum)
+            wgt = grain_weight(lum)
+
             for fi in range(nf):
-                # the tap rows about this block: output row i wants the window
-                # [i, i + 2vx], so row r of it is `d[r:r + nb]`
-                d = draws[fi][y0:y1 + 2 * vx]                          # (nb+2vx, w+2vx)
-                rows = np.zeros((2 * vx + 1, nb, w), dtype=np.int32)
-                for r in range(2 * vx + 1):
-                    hrow = q3 * d[r:r + nb][:, vx:vx + w]
+                # The window of draws this block leans on: print row i takes the rows about it,
+                # so the block's rows y0..y1-1 want the draw rows y0..y1-1+2vx.
+                win = draws[fi][y0:y1 + 2 * vx]                        # (nb+2vx, w+2vx)
+                rb = rb_buf[:win.shape[0], :]
+                # the row pass, once for each row of the window -- rather than once for each row
+                # of the window that every print row leans on, which is the same row seven times
+                for j in range(rb.shape[0]):
+                    row = win[j]
+                    np.multiply(row[vx:vx + w], q3, out=rb[j])
                     if q2:
-                        hrow = hrow + q2 * (d[r:r + nb][:, vx - 1:vx - 1 + w]
-                                            + d[r:r + nb][:, vx + 1:vx + 1 + w])
+                        np.add(row[vx - 1:vx - 1 + w], row[vx + 1:vx + 1 + w], out=scratch_row)
+                        np.multiply(scratch_row, q2, out=scratch_row)
+                        np.add(rb[j], scratch_row, out=rb[j])
                     if q1:
-                        hrow = hrow + q1 * (d[r:r + nb][:, vx - 2:vx - 2 + w]
-                                            + d[r:r + nb][:, vx + 2:vx + 2 + w])
+                        np.add(row[vx - 2:vx - 2 + w], row[vx + 2:vx + 2 + w], out=scratch_row)
+                        np.multiply(scratch_row, q1, out=scratch_row)
+                        np.add(rb[j], scratch_row, out=rb[j])
                     if q0:
-                        hrow = hrow + q0 * (d[r:r + nb][:, vx - 3:vx - 3 + w]
-                                            + d[r:r + nb][:, vx + 3:vx + 3 + w])
-                    rows[r] = hrow >> 8
-                v = q3 * rows[vx]
+                        np.add(row[vx - 3:vx - 3 + w], row[vx + 3:vx + 3 + w], out=scratch_row)
+                        np.multiply(scratch_row, q0, out=scratch_row)
+                        np.add(rb[j], scratch_row, out=rb[j])
+                    np.right_shift(rb[j], 8, out=rb[j])                # the 8 bits that keep it in 32
+
+                # and the same taps down the rows, on the blended window
+                acc = k_buf[fi][:nb, :]
+                scr = scratch[:nb, :]
+                np.multiply(rb[vx:vx + nb], q3, out=acc)
                 if q2:
-                    v = v + q2 * (rows[vx - 1] + rows[vx + 1])
+                    np.add(rb[vx - 1:vx - 1 + nb], rb[vx + 1:vx + 1 + nb], out=scr)
+                    np.multiply(scr, q2, out=scr)
+                    np.add(acc, scr, out=acc)
                 if q1:
-                    v = v + q1 * (rows[vx - 2] + rows[vx + 2])
+                    np.add(rb[vx - 2:vx - 2 + nb], rb[vx + 2:vx + 2 + nb], out=scr)
+                    np.multiply(scr, q1, out=scr)
+                    np.add(acc, scr, out=acc)
                 if q0:
-                    v = v + q0 * (rows[vx - 3] + rows[vx + 3])
-                k.append(v >> 8)
+                    np.add(rb[vx - 3:vx - 3 + nb], rb[vx + 3:vx + 3 + nb], out=scr)
+                    np.multiply(scr, q0, out=scr)
+                    np.add(acc, scr, out=acc)
+                np.right_shift(acc, 8, out=acc)                        # the 8 bits again
+
             for ch in range(3):
-                shared = k[0] if look.mono else (k[0] * 887 + k[ch + 1] * 512) >> 10
+                scr = scratch[:nb, :]
+                if look.mono:
+                    shared = k_buf[0][:nb, :]
+                else:
+                    # mfilm's `int shared = (k[0] * 887 + k[ch + 1] * 512) >> 10`, and the bound
+                    # asserted above is what keeps it inside the 32 bits its own C uses
+                    np.multiply(k_buf[0][:nb, :], 887, out=w32)
+                    np.multiply(k_buf[ch + 1][:nb, :], 512, out=scr)
+                    np.add(w32, scr, out=w32)
+                    np.right_shift(w32, 10, out=w32)
+                    shared = w32
                 # mfilm's own two signed shifts, kept as they are: `(x >> 15) * wgt >> 16`
                 # rounds a signed value toward minus infinity, which is a downward bias of
                 # about half a level through the mid tones -- and it is what Darkrooms does
                 # too. Rounding instead was tried and measured against Darkrooms' own print:
                 # it moved the match away from Darkrooms (0.616 -> 0.695) *and* away from
                 # mfilm, so the bias is shared and not a difference to close.
+                #
                 # mfilm's `(long) shared * grain >> 15` -- the one place its C goes wider than
                 # int, and so the one place this does. Written as an int64 scalar so numpy widens
                 # rather than quietly wrapping the int32 `shared`.
-                v = o[..., ch] + (((shared * np.int64(grain)) >> 15) * wgt >> 16)
-                rgb[y0:y1, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
+                np.multiply(shared, np.int64(grain), out=w64)
+                np.right_shift(w64, 15, out=w64)
+                np.multiply(w64, wgt, out=w64)
+                np.right_shift(w64, 16, out=w64)
+                np.add(o[..., ch], w64, out=w64)
+                np.clip(w64, 0, 255, out=w64)
+                rgb[y0:y1, :, ch] = w64.astype(np.uint8)
         return rgb
 
     @staticmethod
