@@ -321,8 +321,11 @@ class Frame:
             if not row_is_col:
                 flat = self._canvas(pr[start:stop, None], pc[None, :])
             else:
-                flat = self._canvas(pc[None, :], pr[start:stop, None].T)
-                flat = flat.T
+                # a raw row is the print's *column* here and `pc` carries it,
+                # already offset to where the picture sits in the canvas, while
+                # the raw columns are the print's rows -- so the two broadcast
+                # against each other rather than being crossed
+                flat = self._canvas(pr[None, :], pc[start:stop, None])
             colour = (g.row_class[start:stop, None] + g.col_odd[None, :])
             idx = (3 * flat + colour).ravel()
             sums += np.bincount(idx, weights=crop[start:stop].ravel().astype(np.float64),
@@ -339,12 +342,15 @@ class Frame:
             oc = np.bincount(g.col_at, weights=(g.col_odd == 1), minlength=PRINT_W)
             return (er.astype(np.int64).reshape(PRINT_H, 1), orf.astype(np.int64).reshape(PRINT_H, 1),
                     ec.astype(np.int64).reshape(1, PRINT_W), oc.astype(np.int64).reshape(1, PRINT_W))
-        er = np.bincount(g.col_at, weights=(g.row_class == 0), minlength=PRINT_H)
-        orf = np.bincount(g.col_at, weights=(g.row_class == 1), minlength=PRINT_H)
-        ec = np.bincount(g.row_at, weights=(g.col_odd == 0), minlength=g.ow)
-        oc = np.bincount(g.row_at, weights=(g.col_odd == 1), minlength=g.ow)
-        return (er.astype(np.int64).reshape(PRINT_H, 1), orf.astype(np.int64).reshape(PRINT_H, 1),
-                ec.astype(np.int64).reshape(1, g.ow), oc.astype(np.int64).reshape(1, g.ow))
+        # the raw rows are the print's columns, so the even-odd counts of the
+        # rows are per *column* (as wide as the picture) and those of the columns
+        # are per row (as tall as the canvas)
+        er = np.bincount(g.row_at, weights=(g.row_class == 0), minlength=g.ow)
+        orf = np.bincount(g.row_at, weights=(g.row_class == 1), minlength=g.ow)
+        ec = np.bincount(g.col_at, weights=(g.col_odd == 0), minlength=PRINT_H)
+        oc = np.bincount(g.col_at, weights=(g.col_odd == 1), minlength=PRINT_H)
+        return (er.astype(np.int64).reshape(1, g.ow), orf.astype(np.int64).reshape(1, g.ow),
+                ec.astype(np.int64).reshape(PRINT_H, 1), oc.astype(np.int64).reshape(PRINT_H, 1))
 
     def linear(self, sums=None) -> np.ndarray:
         """`pixel_linear()`: the picture, scene-linear sRGB, 4096 = 1.0.
@@ -359,10 +365,13 @@ class Frame:
         recip[1:] = 65536 // np.arange(1, NMAX)
 
         cam = np.zeros((PRINT_H, g.ow, 3), dtype=np.int64)
+        # the picture's own columns inside the 720-wide canvas the sums are laid
+        # out in: all of it on a landscape frame, `ow` wide at `ox0` otherwise
+        canvas = sums.reshape(PRINT_H, PRINT_W, 3)[:, g.ox0:g.ox0 + g.ow]
         for c in range(3):
             nc = n[c]
             safe = np.where((nc > 0) & (nc < NMAX), nc, 1)
-            m = np.where(nc < NMAX, ((sums.reshape(PRINT_H, PRINT_W, 3)[..., c] * recip[safe]) >> 12),
+            m = np.where(nc < NMAX, ((canvas[..., c] * recip[safe]) >> 12),
                          0) - self.black16
             v = np.where(m > 0, (np.maximum(m, 0).astype(np.int64) * self.pre[c]) >> 14, 0)
             cam[..., c] = np.clip(v, 0, self.clip)
@@ -389,10 +398,11 @@ class Frame:
         recip = np.zeros(NMAX, dtype=np.int64)
         recip[1:] = 65536 // np.arange(1, NMAX)
         hit = np.zeros((PRINT_H, g.ow), dtype=bool)
+        canvas = sums.reshape(PRINT_H, PRINT_W, 3)[:, g.ox0:g.ox0 + g.ow]
         for c in range(3):
             nc = n[c]
             safe = np.where((nc > 0) & (nc < NMAX), nc, 1)
-            m = np.where(nc < NMAX, ((sums.reshape(PRINT_H, PRINT_W, 3)[..., c] * recip[safe]) >> 12),
+            m = np.where(nc < NMAX, ((canvas[..., c] * recip[safe]) >> 12),
                          0) - self.black16
             hit |= (m > 0) & (((np.maximum(m, 0) * self.pre[c]) >> 14) >= self.clip)
         out = np.zeros((PRINT_H, PRINT_W), dtype=np.uint8)
@@ -415,8 +425,13 @@ class Frame:
         print of a frame and Darkrooms'. See `develop.SCAN_KEY`.
         """
         lin = self.linear(sums)
+        # the picture's own columns: on a portrait frame the canvas carries the
+        # picture at `ox0` and what is either side is not the frame -- and as this
+        # is a log mean, measuring over the padding reads a frame several stops
+        # darker than it is
+        g = self.geom
         l = ((871 * lin[..., 0] + 2929 * lin[..., 1] + 296 * lin[..., 2]) >> 12)
-        l = l[::4, ::4]
+        l = l[:, g.ox0:g.ox0 + g.ow][::4, ::4]
         l = np.minimum(l, 4096)
         hist = np.bincount(l.ravel(), minlength=4097)[:4097]
         n = int(hist.sum())

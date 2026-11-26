@@ -274,8 +274,14 @@ class Develop:
         # the screen print is frame.py's mapping (the crop scaled to 720x480);
         # the big print is a different mapping again (raw rows divided by the
         # level), so the two cannot share a helper
-        self._lin_screen = self._expose(self.sums_screen, *self.frame._counts(),
-                                        720, 480)
+        #
+        # `_expose` hands back the picture, so the 720-wide canvas the glow is
+        # gathered on is put back here: on a portrait frame the picture is `ow`
+        # wide at `ox0`, and `stage_glow` works over the whole canvas either way.
+        screen = self._expose(self.sums_screen, *self.frame._counts(), 720, 480)
+        g = frame.geom
+        self._lin_screen = np.zeros((480, 720, 3), dtype=np.int64)
+        self._lin_screen[:, g.ox0:g.ox0 + g.ow] = screen
         self.glow = self._gather(self._lin_screen) if look.halation > 0 else None
 
     # -- the sampling -----------------------------------------------------
@@ -284,33 +290,47 @@ class Develop:
         """The row and column maps at an enlargement: each print pixel takes a
         block of `level` x `level` raw samples, which is mfilm's `a / f`."""
         g = self.frame.geom
-        m = self.frame.meta
-        if g.portrait:
-            raise NotImplementedError("portrait frames: the big print's geometry is not ported yet")
-        bw = g.crop_w // level
-        bh = g.crop_h // level
+        # a portrait print is the sensor turned (`rows_axis_x` in fos_dev.c): its
+        # width is the crop's height, and a block of raw *rows* is a print
+        # *column*. `frame.py` turns the screen print the same way (`_mapping`,
+        # and its own portrait `_counts`). A sample's colour still comes from the
+        # raw coordinates, whichever way its block is placed.
+        bw = (g.crop_h if g.portrait else g.crop_w) // level
+        bh = (g.crop_w if g.portrait else g.crop_h) // level
+        rlen = bw if g.portrait else bh      # what the raw rows map onto
+        clen = bh if g.portrait else bw      # and what the raw columns do
         rows = np.arange(g.crop_t, g.crop_t + g.crop_h) - g.crop_t
-        row_ok = rows < bh * level
+        row_ok = rows < rlen * level
         row_at = np.where(row_ok, rows // level, -1)
         if g.rflip:
-            row_at = np.where(row_ok, bh - 1 - row_at, -1)
+            row_at = np.where(row_ok, rlen - 1 - row_at, -1)
         cols = np.arange(g.crop_l, g.crop_l + g.crop_w) - g.crop_l
-        col_ok = cols < bw * level
+        col_ok = cols < clen * level
         col_at = np.where(col_ok, cols // level, -1)
         if g.cflip:
-            col_at = np.where(col_ok, bw - 1 - col_at, -1)
+            col_at = np.where(col_ok, clen - 1 - col_at, -1)
         row_class = (np.arange(g.crop_t, g.crop_t + g.crop_h) ^ g.rphase) & 1
         col_odd = np.arange(g.crop_l, g.crop_l + g.crop_w) & 1
         return (bw, bh, row_ok, row_at, rows, row_class, col_ok, col_at, cols, col_odd)
 
     def _counts(self, grid):
         bw, bh, row_ok, row_at, _, row_class, col_ok, col_at, _, col_odd = grid
-        er = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 0), minlength=bh)[:bh]
-        orf = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 1), minlength=bh)[:bh]
-        ec = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 0), minlength=bw)[:bw]
-        oc = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 1), minlength=bw)[:bw]
-        return (er.astype(np.int64).reshape(bh, 1), orf.astype(np.int64).reshape(bh, 1),
-                ec.astype(np.int64).reshape(1, bw), oc.astype(np.int64).reshape(1, bw))
+        if not self.frame.geom.portrait:
+            er = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 0), minlength=bh)[:bh]
+            orf = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 1), minlength=bh)[:bh]
+            ec = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 0), minlength=bw)[:bw]
+            oc = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 1), minlength=bw)[:bw]
+            return (er.astype(np.int64).reshape(bh, 1), orf.astype(np.int64).reshape(bh, 1),
+                    ec.astype(np.int64).reshape(1, bw), oc.astype(np.int64).reshape(1, bw))
+        # the raw rows are the print's columns here, so a colour and the axis it
+        # is counted along exchange places -- what frame.py's own portrait
+        # `_counts()` does for the screen print
+        er = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 0), minlength=bw)[:bw]
+        orf = np.bincount(row_at[row_ok], weights=(row_class[row_ok] == 1), minlength=bw)[:bw]
+        ec = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 0), minlength=bh)[:bh]
+        oc = np.bincount(col_at[col_ok], weights=(col_odd[col_ok] == 1), minlength=bh)[:bh]
+        return (er.astype(np.int64).reshape(1, bw), orf.astype(np.int64).reshape(1, bw),
+                ec.astype(np.int64).reshape(bh, 1), oc.astype(np.int64).reshape(bh, 1))
 
     def _sums(self, grid, chunk=64):
         bw, bh, row_ok, row_at, _, _, col_ok, col_at, _, col_odd = grid
@@ -324,9 +344,14 @@ class Develop:
                 continue
             ra = np.where(ok, row_at[start:stop], 0)
             block_ok = ok[:, None] & col_ok[None, :]
-            idx = (3 * (ra[:, None] * bw + col_at[None, :])
-                   + ((np.arange(g.crop_t + start, g.crop_t + stop) ^ g.rphase)[:, None] & 1)
-                   + col_odd[None, :])
+            colour = (((np.arange(g.crop_t + start, g.crop_t + stop) ^ g.rphase)[:, None] & 1)
+                      + col_odd[None, :])
+            if not g.portrait:
+                idx = 3 * (ra[:, None] * bw + col_at[None, :]) + colour
+            else:
+                # the print's row comes from the raw columns, its column from the
+                # raw rows: the block lands transposed
+                idx = 3 * (col_at[None, :] * bw + ra[:, None]) + colour
             flat += np.bincount(idx[block_ok], weights=crop[start:stop][block_ok].astype(np.float64),
                                 minlength=flat.size).astype(np.int64)
         return flat
@@ -364,9 +389,19 @@ class Develop:
         return lin.astype(np.int64)
 
     def _expose(self, sums, er, orf, ec, oc, bw, bh):
-        """The three sizes that take a block of raw samples to a print pixel."""
+        """The three sizes that take a block of raw samples to a print pixel.
+
+        `bw` is the width of the *canvas* the sums were written into -- 720 for
+        the screen print, whose picture sits at `ox0` inside it -- while the
+        counts carry the picture's own width, so the canvas is cut to the picture
+        here and the picture is what comes back.
+        """
         n = np.stack([er * ec, er * oc + orf * ec, orf * oc], axis=2)
-        return self._linear(self._camera(sums.reshape(bh, bw, 3), n))
+        canvas = sums.reshape(bh, bw, 3)
+        w = n.shape[1]
+        if w != bw:
+            canvas = canvas[:, (bw - w) // 2:(bw - w) // 2 + w]
+        return self._linear(self._camera(canvas, n))
 
     # -- 7: the glow ------------------------------------------------------
 
@@ -504,8 +539,6 @@ class Develop:
         same code at every size.
         """
         g = self.frame.geom
-        if g.portrait:
-            raise NotImplementedError("portrait frames: Full's geometry is not ported yet")
         win = self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
                              g.crop_l:g.crop_l + g.crop_w].astype(np.float64)
         out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float64)
@@ -537,7 +570,20 @@ class Develop:
         gives a whole sum. Nothing else about the stage changes.
         """
         scale = 128
-        sums = np.floor(self._demosaic() * scale).astype(np.int64)
+        dem = self._demosaic()
+        g = self.frame.geom
+        if g.portrait:
+            # the print is the sensor turned, so a print row is a raw column. The
+            # turn goes on the array rather than on a map because the filters have
+            # to see the sensor's own sites; `rflip` is the flip on the raw rows,
+            # which are this array's columns once it is transposed.
+            dem = dem.transpose(1, 0, 2)
+            if g.rflip:
+                dem = dem[:, ::-1]
+            if g.cflip:
+                dem = dem[::-1, :]
+            dem = np.ascontiguousarray(dem)
+        sums = np.floor(dem * scale).astype(np.int64)
         return self._linear(self._camera(sums, np.broadcast_to(np.int64(scale), sums.shape)))
 
     def picture(self, size=Size.LARGE) -> np.ndarray:
@@ -564,11 +610,12 @@ class Develop:
         """What `picture()` comes back as, without developing anything."""
         g = self.frame.geom
         bin = SIZE_BIN[size_of(size)]
+        w, h = (g.crop_h, g.crop_w) if g.portrait else (g.crop_w, g.crop_h)
         if bin == 0:
             return g.ow, 480
         if bin == 1:
-            return g.crop_w, g.crop_h
-        return g.crop_w // bin, g.crop_h // bin
+            return w, h
+        return w // bin, h // bin
 
     def _apply(self, lin: np.ndarray) -> np.ndarray:
         """6, 7, 8 and 9 -- the vignette, the glow, the film's table and the
@@ -579,7 +626,11 @@ class Develop:
         gx = fx = None
         grow = None
         if self.glow is not None:
-            p = (np.arange(bw, dtype=np.float64) + 0.5) * (720.0 / bw) - 0.5
+            # the screen print's picture sits at `ox0` in the 720-wide canvas,
+            # which is not column 0 on a portrait frame
+            g = self.frame.geom
+            p = ((np.arange(bw, dtype=np.float64) + 0.5) * (g.ow / bw)
+                 + (g.ox0 if g.portrait else 0) - 0.5)
             gx, fx = _glow_pos(p, GW)
             p = (np.arange(bh, dtype=np.float64) + 0.5) * (480.0 / bh) - 0.5
             gy, fy = _glow_pos(p, GH)
@@ -592,8 +643,8 @@ class Develop:
         """The 720 x 480 print, as `stage_finish` finds it."""
         g = self.frame.geom
         w = g.ow
+        # `_expose` cuts the 720-wide canvas down to the picture itself
         lin = self._expose(self.sums_screen, *self.frame._counts(), 720, 480)
-        lin = lin[:, g.ox0:g.ox0 + w]
         gx = fx = None
         grow = None
         if self.glow is not None:
