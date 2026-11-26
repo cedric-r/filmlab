@@ -76,6 +76,7 @@ def main() -> int:
 
     print("\nmfilm's own, as an indication")
     failures += checked("the reading against mfilm", "check-develop.py")
+    failures += checked("the print, byte for byte", "check-print.py")
 
     print("\nDarkrooms, the reference, on a 6D")
     failures += checked("the reference", "check-darkrooms.py")

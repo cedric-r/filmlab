@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""The print, byte for byte, against hashes of prints taken before.
+
+Everything else that looks at the print looks at a *distance* -- to mfilm's own
+JPEGs, or to Darkrooms' -- and a distance hides a slip: a change that alters
+nothing that matters and something that does reads as a small move, and a change
+that alters nothing says the same thing. This is the one check that says the
+arithmetic did not move *at all*, which is what a refactor has to be able to say.
+
+It is exact and it is cheap, because the print path is integers and a fixed seed:
+the grain is drawn from `seed`, the table is integer, and the one place a float
+enters (mixing a look into a table) is float32, so the same input gives the same
+bytes on any machine.
+
+The frames are mfilm's own sample, which `mfilm-reference.py sync` fetches, and
+the photographer's IMG_7794, which is not in the repository. Either is skipped
+when it is not here.
+
+    tools/check-print.py            the hashes, and whether they are the ones
+    tools/check-print.py --retake   print the lines to paste, after a change meant
+                                    to alter the print
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from filmlab.engine import Shipment, load_stocks                      # noqa: E402
+from filmlab.engine.develop import Develop, SCAN_KEY_DARKROOMS, Size   # noqa: E402
+from filmlab.engine.frame import Frame                                # noqa: E402
+
+VERIFY = ROOT / "verification"
+SAMPLE = VERIFY / "mfilm" / "ml-dev" / "films" / "sample" / "SAMPLE.CR2"
+PHOTOGRAPHS = VERIFY / "darkrooms"
+
+#: (frame, film key, size) -> the sha256 of the print's RGB as uint8, first 16.
+#: Taken 2026-11-26, at the desktop's scanner key, and **deliberately** not
+#: re-taken since: the row-block refactor of `_finish` had to leave every one of
+#: them alone, and it did.
+PRINTS = {
+    ("SAMPLE.CR2", "portra400", "SMALL"): "8528f08d15c5de83",
+    ("SAMPLE.CR2", "portra400", "MEDIUM"): "a8e7d338f195ffb1",
+    ("SAMPLE.CR2", "portra400", "LARGE"): "59b2b780bcba9213",
+    ("SAMPLE.CR2", "portra400", "FULL"): "4ef30a4c39630e3d",
+    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "491cffe59c8162ed",
+    ("IMG_7794.CR2", "cinestill800t", "FULL"): "6f0516feb00a1722",
+}
+
+
+def hash_of(raw: Path, look, table, size: Size) -> str:
+    rgb = Develop(Frame(raw), look, table, scan_key=SCAN_KEY_DARKROOMS).picture(size)
+    return hashlib.sha256(rgb.tobytes()).hexdigest()[:16]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--retake", action="store_true",
+                    help="print the lines to paste into PRINTS, and change nothing")
+    args = ap.parse_args(argv)
+
+    stocks = {s.key: s for s in load_stocks()}
+    shipment = Shipment(VERIFY / "tables-shipped")
+    bad, seen = 0, 0
+    print()
+    for (name, key, size_name), want in PRINTS.items():
+        raw = (SAMPLE if name == "SAMPLE.CR2" else PHOTOGRAPHS / name)
+        if not raw.is_file():
+            print(f"  skip     {name:14} {size_name:7} not here")
+            continue
+        look = stocks[key]
+        size = Size[size_name]
+        got = hash_of(raw, look, shipment.of(look), size)
+        seen += 1
+        if args.retake:
+            print(f'    ("{name}", "{key}", "{size_name}"): "{got}",')
+            continue
+        bad += got != want
+        print(f"  {'ok      ' if got == want else 'CHANGED '} {name:14} {size_name:7} "
+              f"{got}  {'' if got == want else 'was ' + want}")
+
+    if args.retake:
+        return 0
+    if not seen:
+        print("  no frames here, so nothing to check — the sample comes from")
+        print("  `tools/mfilm-reference.py sync`, and IMG_7794 from the owner.")
+        return 0
+    print()
+    if bad:
+        print(f"the print has moved: {bad} of {seen}")
+        return 1
+    print(f"the print is the one it was, byte for byte ({seen} of {seen})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

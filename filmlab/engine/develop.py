@@ -72,6 +72,22 @@ def size_of(what) -> Size:
 
 GW, GH = 180, 120                       # the halation grid: the print's quarters
 
+#: How many rows of the print `_finish` works at once -- a *cache* size, and one
+#: that was measured rather than reasoned about. The guess going in was that the
+#: per-row loop was numpy call overhead; it is not (82,000 calls at a couple of
+#: microseconds is 0.15s of a Full frame's 11). What the block really sets is how
+#: much of itself a pass has to keep in hand, and at Full that is the resource in
+#: short supply: 64 rows is 5.6 MB an array, past the cache, and four frames at
+#: once pay 40 seconds for it. Four rows is 350 KB and is inside it.
+#:
+#:   64 rows   172.6s four at a time   186.5s one at a time
+#:   16 rows   140.3s
+#:    4 rows   131.1s                   180.2s
+#:   one row   131.2s                   193.7s
+#:
+#: All of those print the same bytes, which `tools/check-print.py` holds.
+BLOCK_ROWS = 4
+
 # What the scanner brings the frame's key to, and **the two programs do not agree
 # on it: this is all of their difference on a frame.** mfilm keys to 0.11 --
 # proven by its own log, "key 0.0752, +0.549 EV", since log2(0.11 / 0.0752) is
@@ -428,11 +444,17 @@ class Develop:
     # -- 6, 8, 9: the print ----------------------------------------------
 
     def _finish(self, lin, glow_grow, gx, fx, vig_x, vig_y):
-        """finish_pos + finish_lut + finish_grain, over a whole row at a time."""
+        """finish_pos + finish_lut + finish_grain, `BLOCK_ROWS` rows at a time.
+
+        One row at a time is the same arithmetic and eleven times the numpy call
+        overhead -- 5472 rows of a 6D frame is 5472 round trips through a handful
+        of calls on a 3648-wide row. Everything here is elementwise, a lookup or
+        a shift, and no pixel's value depends on another's, so blocking the rows
+        is grouping and nothing else, and the print is the same byte for byte.
+        """
         look = self.look
         h, w = lin.shape[0], lin.shape[1]
         rgb = np.zeros((h, w, 3), dtype=np.uint8)
-        pos = np.zeros((w, 3), dtype=np.int32)
 
         # the clump and the strength are the print's own
         ref = min(self.frame.geom.crop_w, self.frame.geom.crop_h)
@@ -443,6 +465,7 @@ class Develop:
         grain = grain_strength(look.grain, w, w_half, q3, q2, q1, q0)
         nf = 1 if look.mono else 4
         vx = 3 if q0 else 2 if q1 else 1 if q2 else 0
+        hal = np.array(self.hal)[None, None, :]
 
         draws = None
         if grain:
@@ -450,35 +473,43 @@ class Develop:
             draws = [draw(self.seed, xs[None, :], np.arange(-vx, h + vx, dtype=np.int64)[:, None], f)
                      for f in range(nf)]
 
-        for y in range(h):
-            vig = 4096 - int(vig_y[y]) - vig_x                 # (w,)
-            base = (lin[y] * vig[:, None]) >> 12
+        for y0 in range(0, h, BLOCK_ROWS):
+            y1 = min(y0 + BLOCK_ROWS, h)
+            nb = y1 - y0
+            vig = 4096 - vig_y[y0:y1, None] - vig_x[None, :]           # (nb, w)
+            base = (lin[y0:y1] * vig[:, :, None]) >> 12                # (nb, w, 3)
             if glow_grow is not None:
-                a, f = gx, fx
-                glow = (glow_grow[y][a] * (8 - f) + glow_grow[y][a + 1] * f) >> 6
-                own = ((871 * lin[y, :, 0] + 2929 * lin[y, :, 1] + 296 * lin[y, :, 2]) >> 12) - self.thr
+                edge = glow_grow[y0:y1]
+                glow = (edge[:, gx] * (8 - fx) + edge[:, gx + 1] * fx) >> 6
+                own = ((871 * lin[y0:y1, :, 0] + 2929 * lin[y0:y1, :, 1]
+                        + 296 * lin[y0:y1, :, 2]) >> 12) - self.thr
                 glow = np.where(own > 0, np.maximum(glow - own, 0), glow)
-                base = base + (((glow[:, None] * np.array(self.hal)[None, :]) >> 8))
-            pos[:] = cin_pos(base)
-            rgb[y] = np.clip(self.table.apply(pos), 0, 255).astype(np.uint8)
+                base = base + ((glow[:, :, None] * hal) >> 8)
+            out = np.clip(self.table.apply(cin_pos(base)), 0, 255).astype(np.uint8)
 
             if not grain:
+                rgb[y0:y1] = out
                 continue
-            o = rgb[y].astype(np.int64)
-            l = (o[:, 0] * 54 + o[:, 1] * 183 + o[:, 2] * 19) >> 8
+            o = out.astype(np.int64)
+            l = (o[..., 0] * 54 + o[..., 1] * 183 + o[..., 2] * 19) >> 8
             wgt = grain_weight(l)
             k = []
             for fi in range(nf):
-                d = draws[fi][y:y + 2 * vx + 1]                       # (2vx+1, w+2vx)
-                rows = np.zeros((2 * vx + 1, w), dtype=np.int64)
+                # the tap rows about this block: output row i wants the window
+                # [i, i + 2vx], so row r of it is `d[r:r + nb]`
+                d = draws[fi][y0:y1 + 2 * vx]                          # (nb+2vx, w+2vx)
+                rows = np.zeros((2 * vx + 1, nb, w), dtype=np.int64)
                 for r in range(2 * vx + 1):
-                    hrow = q3 * d[r][vx:vx + w]
+                    hrow = q3 * d[r:r + nb][:, vx:vx + w]
                     if q2:
-                        hrow = hrow + q2 * (d[r][vx - 1:vx - 1 + w] + d[r][vx + 1:vx + 1 + w])
+                        hrow = hrow + q2 * (d[r:r + nb][:, vx - 1:vx - 1 + w]
+                                            + d[r:r + nb][:, vx + 1:vx + 1 + w])
                     if q1:
-                        hrow = hrow + q1 * (d[r][vx - 2:vx - 2 + w] + d[r][vx + 2:vx + 2 + w])
+                        hrow = hrow + q1 * (d[r:r + nb][:, vx - 2:vx - 2 + w]
+                                            + d[r:r + nb][:, vx + 2:vx + 2 + w])
                     if q0:
-                        hrow = hrow + q0 * (d[r][vx - 3:vx - 3 + w] + d[r][vx + 3:vx + 3 + w])
+                        hrow = hrow + q0 * (d[r:r + nb][:, vx - 3:vx - 3 + w]
+                                            + d[r:r + nb][:, vx + 3:vx + 3 + w])
                     rows[r] = hrow >> 8
                 v = q3 * rows[vx]
                 if q2:
@@ -496,8 +527,8 @@ class Develop:
                 # too. Rounding instead was tried and measured against Darkrooms' own print:
                 # it moved the match away from Darkrooms (0.616 -> 0.695) *and* away from
                 # mfilm, so the bias is shared and not a difference to close.
-                v = o[:, ch] + (((shared * grain) >> 15) * wgt >> 16)
-                rgb[y, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
+                v = o[..., ch] + (((shared * grain) >> 15) * wgt >> 16)
+                rgb[y0:y1, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
         return rgb
 
     @staticmethod
