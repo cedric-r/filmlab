@@ -665,10 +665,12 @@ class Develop:
         `win`, which arrives padded by two, so a tap is a slice rather than a
         gather and no clamp is needed.
         """
-        out = np.zeros((len(ys), len(xs)), dtype=np.float64)
+        out = np.zeros((len(ys), len(xs)), dtype=np.float32)
         for dy in range(-2, 3):
             for dx in range(-2, 3):
-                k = kern[dy + 2, dx + 2]
+                # a Python float, so that a float32 array times it stays float32: the
+                # kernels themselves are float64 as the paper's table is written
+                k = float(kern[dy + 2, dx + 2])
                 if k == 0:
                     continue
                 out += k * _sites(win, ys, xs, dy, dx)
@@ -696,10 +698,13 @@ class Develop:
         # padded by two with the window's own edge, which is exactly what the filters'
         # clamp used to do tap by tap: with it, every tap below is a strided slice of this
         # rather than a gather of it, and nothing has to be allocated per tap
+        # float32, and exact: the samples are uint16, the coefficients are dyadic, a tap
+        # sum is about a million where float32 counts integers exactly to sixteen, and the
+        # division below is by 8. The padding is the filters' clamp, as above.
         win = np.pad(self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
                                     g.crop_l:g.crop_l + g.crop_w],
-                     2, mode="edge").astype(np.float64)
-        out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float64)
+                     2, mode="edge").astype(np.float32)
+        out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float32)
         # a site's colour is ((y ^ rphase) & 1) + (x & 1): 0 red, 1 green twice
         # over, 2 blue, the way the rest of the engine reads it
         py0 = (g.crop_t ^ g.rphase) & 1
