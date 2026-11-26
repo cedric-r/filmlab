@@ -313,7 +313,10 @@ class Frame:
     def _sums(self, chunk=64):
         """The samples summed into the print grid, three colours a pixel."""
         g = self.geom
-        sums = np.zeros(PRINT_W * PRINT_H * 3, dtype=np.int64)
+        # int32, not int64: a sample is at most the white level and there are at most 128
+        # of them to a pixel, so a sum cannot approach 2^31 -- mfilm's C keeps the same
+        # quantity in uint32 for the same reason.
+        sums = np.zeros(PRINT_W * PRINT_H * 3, dtype=np.int32)
         pr, pc, row_is_col = self._mapping()
         crop = self.cfa[g.crop_t:g.crop_t + g.crop_h, g.crop_l:g.crop_l + g.crop_w]
         for start in range(0, g.crop_h, chunk):
@@ -329,7 +332,7 @@ class Frame:
             colour = (g.row_class[start:stop, None] + g.col_odd[None, :])
             idx = (3 * flat + colour).ravel()
             sums += np.bincount(idx, weights=crop[start:stop].ravel().astype(np.float64),
-                                minlength=sums.size).astype(np.int64)
+                                minlength=sums.size).astype(np.int32)
         return sums
 
     def _counts(self):
