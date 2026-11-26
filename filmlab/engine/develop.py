@@ -196,6 +196,18 @@ def cin_table():
     return CIN_LOOKUP
 
 
+def _sites(win, ys, xs, dy, dx):
+    """The sites (`ys` + dy, `xs` + dx) of the padded window, as a strided view.
+
+    `ys` and `xs` are every other row and every other column, so their neighbours are too,
+    two over: a slice of a window padded by two. The padding is the window's own two edge
+    rows and columns, which is the same rule the filters' clamp applies -- `x > 0 ? x - 1 :
+    0` -- so the values are the ones the clamp would have produced, without a gather.
+    """
+    return win[ys[0] + dy + 2: ys[0] + dy + 2 + 2 * len(ys): 2,
+               xs[0] + dx + 2: xs[0] + dx + 2 + 2 * len(xs): 2]
+
+
 def cin_pos(lin):
     """The grid position of a linear value (0..65535, 4096 = 1.0)."""
     t = cin_table()
@@ -649,17 +661,17 @@ class Develop:
         The window's own edge stands in for what is off it -- `x > 0 ? x - 1 : 0`
         -- which is the rule the glow's own spreading uses, rather than reading
         whatever the sensor has beside the picture: those columns and rows are
-        the masked ones the black level is measured from.
+        the masked ones the black level is measured from. That edge is already in
+        `win`, which arrives padded by two, so a tap is a slice rather than a
+        gather and no clamp is needed.
         """
-        h, w = win.shape
         out = np.zeros((len(ys), len(xs)), dtype=np.float64)
         for dy in range(-2, 3):
-            yy = np.clip(ys + dy, 0, h - 1)
             for dx in range(-2, 3):
                 k = kern[dy + 2, dx + 2]
                 if k == 0:
                     continue
-                out += k * win[np.ix_(yy, np.clip(xs + dx, 0, w - 1))]
+                out += k * _sites(win, ys, xs, dy, dx)
         out /= 8.0
         return out
 
@@ -681,8 +693,12 @@ class Develop:
         same code at every size.
         """
         g = self.frame.geom
-        win = self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
-                             g.crop_l:g.crop_l + g.crop_w].astype(np.float64)
+        # padded by two with the window's own edge, which is exactly what the filters'
+        # clamp used to do tap by tap: with it, every tap below is a strided slice of this
+        # rather than a gather of it, and nothing has to be allocated per tap
+        win = np.pad(self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
+                                    g.crop_l:g.crop_l + g.crop_w],
+                     2, mode="edge").astype(np.float64)
         out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float64)
         # a site's colour is ((y ^ rphase) & 1) + (x & 1): 0 red, 1 green twice
         # over, 2 blue, the way the rest of the engine reads it
@@ -696,7 +712,7 @@ class Develop:
                 xs = cols[((px - px0) & 1)::2]
                 for ch, kern in _DEMOSAIC[py, px].items():
                     if kern is None:
-                        val = win[np.ix_(ys, xs)]
+                        val = _sites(win, ys, xs, 0, 0)
                     else:
                         val = self._filt(win, ys, xs, kern)
                     out[np.ix_(ys, xs, [ch])] = val[..., None]
