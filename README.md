@@ -120,6 +120,22 @@ mfilm's own two — so what is left is the enlargement, not a demosaic gone wron
 A demosaic that interpolated the wrong channels, or had red and blue the wrong way
 round, would not come near that.
 
+There is now a second thing to hold Full to: **a real one-to-one print of a real
+frame, that filmlab did not make.** The photographer's own CineStill 800T roll on
+an EOS 6D, developed at the full 5472×3648 by a different program, agrees with
+ours at dE2000 **mean 0.638, worst block 1.722** — inside mfilm's limit of 1 and
+3, and reproducible frame to frame (0.638 and 0.634).
+
+The *kind* of that difference is the point. It survives coarsening — 3.672 at
+2×2 blocks, and still **0.650 at 128×128** — where the same engine's residual
+against mfilm's own darkroom at half size collapses (2.805 → 0.072). A sampling
+difference *is* detail, and detail averages away; this does not. So **the demosaic
+is not what differs.** What is left is a tonal difference of about a level, in all
+three channels alike, largest in the mid-tones — against a program that is a
+**peer and not an oracle**, since the half-size and full-size prints in that set
+come from two different tools. A full-size print from the *same* tool as the
+half-size ones would settle it, and is the one piece of evidence still missing.
+
 ### Two table sets, and they are not the same colour
 
 mfilm has a table **mixed from each film's look**, and the tables the card
@@ -161,10 +177,15 @@ once per size, and keeps what it writes in `verification/`. Every check is
 | `check-lookup.py` | the tetrahedral lookup against a transliteration of `lut_apply()` — 20,000 positions, and the grid points exactly. It found a wrong corner weight that made every print whose blue was darkest too cool |
 | `check-tables.py` | the 68 look-mixed tables, **byte for byte** (one byte in 737,152 is a float32 knife-edge where an independent float64 evaluation shows ours is the exact answer); and the 68 shipped tables' hashes against the looks we imported |
 | `check-develop.py` | the developed print at **all four sizes**: Small, Medium and Large each against mfilm's own print of that size; Full against Large, against mfilm's own cross-size figures |
+| `check-darkrooms.py` | the developed print against **the photographer's own prints**, on an EOS 6D and CineStill 800T — a body and a film the sample frame never covers. Small 0.150 and Large 0.097 against mfilm's own darkroom; Full 0.638 against the only 1:1 print of a real frame there is |
 
 ```sh
-./.venv/bin/python tools/smoke.py     # all of it, ~35 s
+./.venv/bin/python tools/smoke.py     # all of it, ~90 s
 ```
+
+`check-darkrooms.py` needs the photographer’s own prints, which are gitignored
+and not in the repository; it says so and skips when they are not to hand.
+`verification/README.md` has the four `ssh` lines that fetch them.
 
 ## Tracking mfilm
 

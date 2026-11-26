@@ -17,3 +17,6 @@ verification/*.FOP
 verification/*.ppm
 verification/*.raw
 verification/*.mine.jpg
+
+# the photographer's own photographs, used as a check and never published
+verification/darkrooms/

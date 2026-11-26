@@ -11,6 +11,8 @@ the short list of things that must still be true. Exit code is the answer.
   * the tetrahedral lookup is mfilm's, exactly;
   * every film's colour table still matches mfilm's own, byte for byte;
   * the developed print is mfilm's picture, inside its own dE2000 limit;
+  * a real roll the photographer developed, on a body and a film the sample
+    frame never covered, and at full size (skipped when it is not to hand);
   * the engine reference is still the one we pinned.
 """
 
@@ -73,6 +75,9 @@ def main() -> int:
 
     print("\nprint")
     failures += checked("the developed print", "check-develop.py")
+
+    print("\nthe photographer's own, on a 6D")
+    failures += checked("the prints from katsumi", "check-darkrooms.py")
 
     print("\nreference")
     failures += checked("the engine reference", "mfilm-reference.py", "verify")

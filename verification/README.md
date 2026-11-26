@@ -76,6 +76,46 @@ comment and never closes it, swallowing the rest of `finish()` and `make_thumb()
 so the compiler reports `invalid storage class for function` from line 2918.
 `04353b9` closed it. If a checkout of this branch will not build, that is why.
 
+## The photographer's own prints, which are not here
+
+`verification/darkrooms/` holds a real roll — CineStill 800T on an **EOS 6D**,
+November 2023 — and its developed prints, which is how the engine is checked on
+a body and a film that `SAMPLE.CR2` never covers. **The photographs are the
+owner's, so they are gitignored and are not in the repository**;
+`tools/check-darkrooms.py` skips itself when they are absent.
+
+| file | what |
+|---|---|
+| `IMG_<n>.CR2` | the frame, from the card's `100CANON/` |
+| `IMG_<n>-small-darkrooms.jpg` | 720×480, `software=M-FILM darkroom` |
+| `IMG_<n>-half-darkrooms.jpg` | 2736×1824 — half of the 6D's 5472×3648 |
+| `IMG_<n>-full-filmrolllab.jpg` | 5472×3648 — one to one, `software=filmroll lab` |
+
+Two things about these matter to reading the numbers:
+
+* The 720×480 and 2736×1824 prints are **mfilm's own darkroom**, so they are held
+  to mfilm's limit like any other oracle (0.150 and 0.097 on the mean, both well
+  inside it). They are also *full colour*, where mfilm's simulator writes the
+  screen's print only into its 240-colour palette — so they check Small more
+  sharply than `portra400-screen.ppm` can.
+* The 5472×3648 print is from **a different program**, and is the only 1:1 print
+  of a real frame that exists. It is a **peer, not an oracle**, so its number
+  (0.638 on the mean) is read together with the shape of the difference: it
+  survives coarsening, which makes it tonal rather than sampling. See `README.md`.
+
+They live on `katsumi`, which is not part of this repository:
+
+```sh
+ssh jeeves-katsumi 'sudo cat "/mnt/photos4/photos/mfilm/2/100CANON/IMG_7794.CR2"' > IMG_7794.CR2
+ssh jeeves-katsumi 'sudo cat "/mnt/photos4/photos/mfilm/2/Nov1123 CineStill800T/01_IMG_7794.jpg"' > IMG_7794-full-filmrolllab.jpg
+ssh jeeves-katsumi 'sudo cat "/home/cedric/mfilmtests/large - Nov1123 CineStill800T/IMG_7794.JPG"' > IMG_7794-half-darkrooms.jpg
+ssh jeeves-katsumi 'sudo cat "/home/cedric/mfilmtests/small - Nov1123 CineStill800T/IMG_7794.JPG"' > IMG_7794-small-darkrooms.jpg
+```
+
+Only **`/mnt/photos4/photos/mfilm/2/`** is trusted there. The trees beside it are
+experiments — prints that are not developed right — and must not be used.
+
+
 ## Rebuilding
 
 ```sh
@@ -85,10 +125,13 @@ tools/mfilm-reference.py verify   # is what is on disk what we pinned?
 
 `sync` does all of it: the fork's commit, mfilm's `Makefile`, `devtest`, the
 sample frame, and the release asset (whose own `SHA256SUMS` is checked before
-anything is kept). `FOS_SIZE=2` is the camera's largest print, **Large**, half
-the sensor each way; Darkrooms' own *Full size* is the whole sensor, 5184×3456,
-which is what filmlab develops — the same stages with the enlargement factor at
-1 instead of 2.
+anything is kept). `FOS_SIZE=2` is the camera's largest print, **Large**, half the sensor each way.
+`FOS_SIZE=1` is **Medium**, a third of it; both are pinned, as `portra400-large.jpg`
+and `portra400-medium.jpg`, and `check-develop.py` holds filmlab to each.
+
+The camera's 720×480 screen print comes out of either run — and came out
+byte-identical from both, which is worth knowing: it is drawn from the frame
+alone, and the big print is made after it.
 
 `FOS_MIX=1` is what mixes a table from the look instead of reading a baked one.
 Both are mfilm's, and they are different colours.
