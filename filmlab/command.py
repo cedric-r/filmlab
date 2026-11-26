@@ -21,7 +21,8 @@ import time
 from pathlib import Path
 
 from .engine import Shipment, load_stocks
-from .engine.develop import SIZE_BIN, SIZE_NAMES, Develop, size_of
+from .engine.develop import (SCAN_KEY, SCAN_KEY_DARKROOMS, SIZE_BIN,  # noqa: F401
+                             SIZE_NAMES, Develop, size_of)
 from .engine.frame import Frame
 
 DEFAULT_FILM = "portra400"
@@ -50,7 +51,8 @@ def list_films() -> int:
     return 0
 
 
-def develop(photo, film, size="large", out=None, tables=None, quality=92) -> int:
+def develop(photo, film, size="large", out=None, tables=None, quality=92,
+            scan_key: float = SCAN_KEY_DARKROOMS) -> int:
     photo = Path(photo)
     if not photo.is_file():
         print(f"  no such file: {photo}")
@@ -74,7 +76,7 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92) -> int
     else:
         print(f"  no --tables, so {look.name} is mixed from its look")
 
-    dev = Develop(frame, look, table)
+    dev = Develop(frame, look, table, scan_key=scan_key)
     w, h = dev.print_size(size)
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}")
@@ -91,27 +93,54 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92) -> int
     return 0
 
 
+def process_folder(folder, out=None, film=None, size="full", tables=None,
+                   scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92) -> int:
+    """A whole folder of photographs: every roll its records describe.
+
+    `film` is only ever for frames no record names, because a record always knows
+    its own. The prints go to `out` if it is given, and otherwise beside the
+    folder -- one folder a roll, named as Darkrooms names them.
+    """
+    from .folder import process
+
+    process(Path(folder), out=out, film=film, size=size, tables=tables,
+            scan_key=scan_key, quality=quality)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="filmlab", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--films", action="store_true", help="list the films and exit")
     ap.add_argument("--develop", metavar="CR2", help="develop a RAW and exit")
-    ap.add_argument("--film", default=DEFAULT_FILM,
-                    help=f"which film, by key or name (default {DEFAULT_FILM})")
-    ap.add_argument("--print", dest="print_size", default="large",
+    ap.add_argument("--film", default=None,
+                    help="which film, by key or name; a folder needs one only for a"
+                         " frame no roll record names, and a frame alone needs it"
+                         " (default portra400)")
+    ap.add_argument("--print", dest="print_size", default=None,
                     choices=[n.lower() for n in SIZE_NAMES.values()],
                     help="the print's size (default large)")
     ap.add_argument("--out", metavar="JPG", help="where the JPEG goes")
     ap.add_argument("--tables", metavar="DIR",
                     help="a card's ML/DARKROOM, or a copy of one, holding LOOKnn.LUT")
     ap.add_argument("--quality", type=int, default=92, help="the JPEG's quality (92, as mfilm)")
+    ap.add_argument("--key", choices=("darkrooms", "mfilm"), default="darkrooms",
+                    help="which scanner key to develop with: the desktop's 0.105, or"
+                         " mfilm's own 0.11 (default darkrooms)")
     args = ap.parse_args(argv)
 
     if args.films:
         return list_films()
     if args.develop:
-        return develop(args.develop, args.film, args.print_size,
-                       out=args.out, tables=args.tables, quality=args.quality)
+        where = Path(args.develop)
+        key = SCAN_KEY_DARKROOMS if args.key == "darkrooms" else SCAN_KEY
+        if where.is_dir():
+            return process_folder(where, out=args.out, film=args.film,
+                                  size=args.print_size or "full", tables=args.tables,
+                                  scan_key=key, quality=args.quality)
+        return develop(args.develop, args.film or DEFAULT_FILM,
+                       args.print_size or "large", out=args.out,
+                       tables=args.tables, quality=args.quality, scan_key=key)
     ap.print_help()
     return 0
 
