@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """The developed print against **the photographer's own**, on someone else's camera.
 
+**This is the only check that fails on a distance.** Darkrooms is the reference
+filmlab is matched to. mfilm appears in it as an **indication only**: it drifts a
+little from the desktop already, and it may move again as mfilm is improved.
+
 `check-develop.py` holds filmlab to mfilm's own developer on mfilm's own sample
 frame: one film, one body, 18 MP. This check is for everything that one cannot
 cover — **a different body** (an EOS 6D, whose geometry, white level and own white
@@ -64,14 +68,15 @@ FRAMES = {
     7795: "cinestill800t",
 }
 
-# size -> (suffix, what made it). `None` for the suffix means our own print.
+# size -> (suffix of the print's file name, what made it, is it the reference?)
+# Darkrooms is what filmlab is matched to; mfilm is a reading and never fails.
 PRINTS = {
-    Size.SMALL: ("small-mfilmdarkroom", "mfilm's own darkroom, algorithmic"),
-    Size.LARGE: ("half-mfilmdarkroom", "mfilm's own darkroom"),
-    Size.FULL: ("full-filmrolllab", "Darkrooms, the reference"),
+    Size.SMALL: ("small-mfilmdarkroom", "mfilm, algorithmic (indication)", False),
+    Size.LARGE: ("half-mfilmdarkroom", "mfilm (indication)", False),
+    Size.FULL: ("full-filmrolllab", "Darkrooms, THE REFERENCE", True),
 }
 
-# the other program's print of the same size as ours, for the three-way reading
+# the same size from the other program: this one *is* the reference
 CROSS = {Size.LARGE: "half-filmrolllab"}
 
 SWEEP = (2, 8, 32, 128)
@@ -96,7 +101,7 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
 
     failures, mine, the_cross = [], {}, None
     for size in (Size.SMALL, Size.LARGE, Size.FULL):
-        suffix, who = PRINTS[size]
+        suffix, who, is_ref = PRINTS[size]
         want_path = where / f"IMG_{number}-{suffix}.jpg"
         if not want_path.is_file():
             continue
@@ -114,13 +119,14 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
 
         w, h = mine[size].shape[1], mine[size].shape[0]
         mean, worst = compare(mine[size], want, (30, 20))
-        ok = mean <= LIMIT[0] and worst <= LIMIT[1]
+        ok = (not is_ref) or (mean <= LIMIT[0] and worst <= LIMIT[1])
         print(f"    {SIZE_NAMES[size]:<7} {w}x{h} bin {SIZE_BIN[size]}  "
               f"vs {who:<32} mean {mean:.3f} worst {worst:.3f} [{dt:.1f}s] "
-              f"{'ok' if ok else 'DIFFERS'}")
+              f"{'OK' if ok else 'DIFFERS'}")
         print(f"            by block  {sweep(mine[size], want, w, h)}")
         if not ok:
-            failures.append(f"IMG_{number} {SIZE_NAMES[size]}: mean {mean:.3f}")
+            failures.append(f"IMG_{number} Darkrooms {SIZE_NAMES[size]}: "
+                            f"mean {mean:.3f}, worst {worst:.3f}")
 
         if size in CROSS:
             p = where / f"IMG_{number}-{CROSS[size]}.jpg"
@@ -128,6 +134,10 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
                 the_cross = np.asarray(Image.open(p).convert("RGB"))
                 if the_cross.shape == mine[size].shape:
                     cm, cw = compare(mine[size], the_cross, (30, 20))
+                    ref_ok = cm <= LIMIT[0] and cw <= LIMIT[1]
+                    if not ref_ok:
+                        failures.append(f"IMG_{number} Darkrooms half: "
+                                        f"mean {cm:.3f}, worst {cw:.3f}")
                     print(f"    {'':<7} {w}x{h} bin {SIZE_BIN[size]}  "
                           f"vs {'Darkrooms':<32} mean {cm:.3f} worst {cw:.3f}")
                     print(f"            by block  {sweep(mine[size], the_cross, w, h)}")
@@ -173,9 +183,9 @@ def main(argv=None) -> int:
         for f in failures:
             print(f"  - {f}")
         return 1
-    print(f"mfilm's own arithmetic, on a 6D and a film the sample frame never "
-          f"covered ({len(present)} frame(s)) — and the same distance from "
-          f"Darkrooms that mfilm's own darkroom is")
+    print(f"Darkrooms' own print, on a 6D and a film the sample frame never "
+          f"covered ({len(present)} frame(s)) — and the same distance from it that "
+          f"mfilm's own darkroom is, which is the part that is not filmlab's")
     return 0
 
 

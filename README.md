@@ -48,8 +48,8 @@ draws between half the sensor and all of it. filmlab draws all four.
 
 | size | the reference | why |
 |---|---|---|
-| **Small** | **mfilm** | Darkrooms does not develop at 720×480 at all — that print is algorithmic, and its code is in the fork. mfilm is the only program that makes one |
-| Medium | mfilm | |
+| **Small** | mfilm, as an indication | Darkrooms does not develop at 720×480 at all — that print is algorithmic, and its code is in the fork. mfilm is the only program that makes one, and even so it is a reading and not a reference, because mfilm may itself change |
+| Medium | mfilm, as an indication | no program that is to be matched draws this size |
 | **Large** | **Darkrooms** | both programs draw this size, so the desktop's print is the one to match |
 | **Full** | **Darkrooms** | only Darkrooms can produce it |
 
@@ -199,7 +199,15 @@ films*, and no amount of arithmetic would close the gap.
 
 ## How it is checked
 
-Against mfilm's own developer, never against a description of it.
+**What is a reference and what is only a reading.** filmlab is matched to
+**Darkrooms**, not to mfilm. mfilm drifts a little from the desktop already, and it
+may move again as mfilm is improved, so `check-darkrooms.py` is the **only check
+that fails on a distance**. The comparison against mfilm's own developer
+(`check-develop.py`) is kept as an **indication** — it is where the engine came
+from, and it is worth watching as the engine is deliberately moved off it. The
+things that are simply *fixed* — the raw path, the tables, the lookup, the pinned
+reference — are still gates.
+
 `tools/mfilm-reference.py` pins one commit, builds that mfilm's `devtest`, runs it
 once per size, and keeps what it writes in `verification/`. Every check is
 **exact where exactness is possible**, and says what is left over when it is not.
@@ -209,8 +217,8 @@ once per size, and keeps what it writes in `verification/`. Every check is
 | `check-raw.py` | steps 1–4 against mfilm's own `FOS_DUMP_LIN` and `FOS_DUMP_CUT` — the 720 × 480 linear picture and the clip mask. **Identical, every pixel** |
 | `check-lookup.py` | the tetrahedral lookup against a transliteration of `lut_apply()` — 20,000 positions, and the grid points exactly. It found a wrong corner weight that made every print whose blue was darkest too cool |
 | `check-tables.py` | the 68 look-mixed tables, **byte for byte** (one byte in 737,152 is a float32 knife-edge where an independent float64 evaluation shows ours is the exact answer); and the 68 shipped tables' hashes against the looks we imported |
-| `check-develop.py` | the developed print at **all four sizes**: Small, Medium and Large each against mfilm's own print of that size; Full against Large, against mfilm's own cross-size figures |
-| `check-darkrooms.py` | the developed print against **the photographer's own prints**, on an EOS 6D and CineStill 800T — a body and a film the sample frame never covers, and **the two reference programs side by side**. Small 0.150 and Large 0.097 against mfilm's own darkroom; 0.616 against Darkrooms, where mfilm's own darkroom is 0.618 from Darkrooms |
+| `check-develop.py` | the developed print at all four sizes against **mfilm's** own — **an indication, not a gate**, because filmlab is matched to Darkrooms and mfilm drifts |
+| `check-darkrooms.py` | the developed print against **the photographer's own prints** — **the reference, and the only check that fails on a distance**. On an EOS 6D and CineStill 800T, a body and a film the sample frame never covers, and with the two reference programs side by side: 0.616 against Darkrooms, where mfilm's own darkroom is 0.618 from Darkrooms |
 
 ```sh
 ./.venv/bin/python tools/smoke.py     # all of it, ~90 s

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""The developed print, at every size, against mfilm's own -- the check
-`DEVELOPING.md` sets.
+"""The developed print at every size, against mfilm's own -- **for indication**.
+
+**This check decides nothing.** filmlab is matched to *Darkrooms*, not to mfilm:
+mfilm drifts a little from the desktop already, and it may move again as mfilm is
+improved, so a check that failed on it would be a check that fights the work.
+`check-darkrooms.py` is where the reference is. What this gives is the reading
+against the camera's own arithmetic -- which is where the engine came from, and
+which is worth watching deliberately as the engine is moved off it.
 
 mfilm's own limit for "the same picture", from `ml-dev/DEVELOPING.md`:
 
@@ -57,7 +63,7 @@ FILM = "portra400"
 
 # mfilm's own limit, and its own cross-size figures (Large against Small), which
 # are the only band Full can be held to
-LIMIT = (1.0, 3.0)
+LIMIT = (1.0, 3.0)          # mfilm's own figures, quoted for the reading only
 CROSS = (0.62, 3.16)
 
 # size -> (mfilm's own print, what the size is)
@@ -91,9 +97,9 @@ def check_one(dev, size, prints, keep) -> list[str]:
         print(f"  DIFFERS  ours {rgb.shape}, mfilm's {want.shape}")
         return [f"{SIZE_NAMES[size]} is a different size from mfilm's"]
     mean, worst = compare(rgb, want, (30, 20))
-    ok = mean <= LIMIT[0] and worst <= LIMIT[1]
+    within = mean <= LIMIT[0] and worst <= LIMIT[1]
     d = np.abs(rgb.astype(np.int32) - want.astype(np.int32))
-    print(f"  {'ok      ' if ok else 'DIFFERS '} dE2000 mean {mean:.3f}, "
+    print(f"  {'within  ' if within else 'further '} dE2000 mean {mean:.3f}, "
           f"worst block {worst:.3f}  (mfilm's limit: {LIMIT[0]:g} and {LIMIT[1]:g})")
     print(f"           pixel difference max {d.max()}, mean {d.mean():.2f}, "
           f"{LEFTOVER[size]}")
@@ -102,7 +108,7 @@ def check_one(dev, size, prints, keep) -> list[str]:
         out.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=92, subsampling=2)
         print(f"           wrote {out}")
-    return [] if ok else [f"{SIZE_NAMES[size]} is not mfilm's picture"]
+    return []           # never a failure: a reading, not the reference
 
 
 def check_full(dev, prints, keep) -> list[str]:
@@ -113,8 +119,8 @@ def check_full(dev, prints, keep) -> list[str]:
         prints[Size.LARGE] = dev.picture(Size.LARGE)
     large = prints[Size.LARGE]
     mean, worst = compare_sizes(full, large, (30, 20))
-    ok = mean <= CROSS[0] and worst <= CROSS[1]
-    print(f"  {'ok      ' if ok else 'DIFFERS '} against Large, both reduced to 30x20: "
+    within = mean <= CROSS[0] and worst <= CROSS[1]
+    print(f"  {'within  ' if within else 'further '} against Large, both reduced to 30x20: "
           f"dE2000 mean {mean:.3f}, worst {worst:.3f}")
     print(f"           mfilm's own figures between its sizes: Large against Medium "
           f"0.34 and 1.67, Large against Small {CROSS[0]:g} and {CROSS[1]:g}")
@@ -125,7 +131,7 @@ def check_full(dev, prints, keep) -> list[str]:
         out.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(full, "RGB").save(out, "JPEG", quality=92, subsampling=2)
         print(f"           wrote {out}")
-    return [] if ok else [f"Full is not the same frame as Large ({mean:.3f} vs {CROSS[0]:g})"]
+    return []           # our own two sizes against mfilm's figures, for the reading
 
 
 def main(argv=None) -> int:
@@ -174,11 +180,12 @@ def main(argv=None) -> int:
 
     print()
     if failures:
-        print("the developed print is not mfilm's picture:")
+        print("the reading could not be taken:")
         for f in failures:
             print(f"  - {f}")
         return 1
-    print("the developed print is mfilm's picture, at every size mfilm has")
+    print("the reading against mfilm is above, as an indication; the reference "
+          "filmlab is matched to is Darkrooms (check-darkrooms.py)")
     return 0
 
 

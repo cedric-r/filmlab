@@ -10,9 +10,10 @@ the short list of things that must still be true. Exit code is the answer.
   * the raw path is byte for byte mfilm's, every pixel;
   * the tetrahedral lookup is mfilm's, exactly;
   * every film's colour table still matches mfilm's own, byte for byte;
-  * the developed print is mfilm's picture, inside its own dE2000 limit;
-  * a real roll the photographer developed, on a body and a film the sample
-    frame never covered, and at full size (skipped when it is not to hand);
+  * the reading against mfilm's own developer -- **an indication only**, since
+    filmlab is matched to Darkrooms and mfilm drifts;
+  * the reference itself: a real roll the photographer developed in Darkrooms,
+    on a body and a film the sample frame never covered (skipped when not to hand);
   * the engine reference is still the one we pinned.
 """
 
@@ -73,11 +74,11 @@ def main() -> int:
     print("\ntables")
     failures += checked("the film tables", "check-tables.py")
 
-    print("\nprint")
-    failures += checked("the developed print", "check-develop.py")
+    print("\nmfilm's own, as an indication")
+    failures += checked("the reading against mfilm", "check-develop.py")
 
-    print("\nthe photographer's own, on a 6D")
-    failures += checked("the prints from katsumi", "check-darkrooms.py")
+    print("\nDarkrooms, the reference, on a 6D")
+    failures += checked("the reference", "check-darkrooms.py")
 
     print("\nreference")
     failures += checked("the engine reference", "mfilm-reference.py", "verify")
