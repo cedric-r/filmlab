@@ -16,15 +16,18 @@ check is for everything that one cannot cover:
 The prints come from two different programs, and that distinction is the whole
 story of the numbers:
 
-  * `M-FILM darkroom` at 720 x 480 and 2736 x 1824 (half of the 6D's 5472 x 3648)
-    — **mfilm's own darkroom**, the same arithmetic `check-develop.py` checks
-    against, on a real roll instead of a simulator. These are held to mfilm's own
-    limit of 1 on the mean and 3 at the worst block.
-  * `filmroll lab` at 5472 x 3648 — **a different program**, and the only 1:1
-    print of a real frame that exists. It is a *peer*, not an oracle, so its
-    number is reported with what makes it up: the difference by block size, which
-    tells a sampling difference (detail, and it collapses as the blocks grow)
-    from a tonal one (it does not).
+  * `M-FILM darkroom` at 720 x 480 and 2736 x 1824 (the 6D's Large) — **mfilm's own
+    darkroom**, the same arithmetic `check-develop.py` checks against, on a real
+    roll instead of a simulator. **Darkrooms does not develop at the smaller of
+    those sizes at all**: the small print is developed algorithmically instead, by
+    code that lives in the fork, and it carries mfilm's own software tag because
+    it is mfilm's own arithmetic. These are held to mfilm's own limit of 1 on the
+    mean and 3 at the worst block.
+  * `filmroll lab` at 5472 x 3648 — **Darkrooms, and the reference.** Full size is
+    the one size only Darkrooms produces, so this is the only full-size reference
+    there is. Ours is 0.638 off it on the mean, inside mfilm's limit, and the
+    difference is reported with its shape: it survives coarsening, which makes it
+    tonal rather than sampling, and tonal is not something a demosaic can cause.
 
 The photographs are the owner's, so they are **not in the repository**; the check
 skips itself when they are not there. `verification/README.md` says where they
@@ -63,9 +66,9 @@ FRAMES = {
 
 # size -> (suffix of the print's file name, which program made it, held to the limit?)
 PRINTS = {
-    Size.SMALL: ("small-darkrooms", "M-FILM darkroom", True),
-    Size.LARGE: ("half-darkrooms", "M-FILM darkroom", True),
-    Size.FULL: ("full-filmrolllab", "filmroll lab", True),
+    Size.SMALL: ("small-darkrooms", "mfilm darkroom, algorithmic", True),
+    Size.LARGE: ("half-darkrooms", "mfilm darkroom", True),
+    Size.FULL: ("full-filmrolllab", "Darkrooms, the reference", True),
 }
 
 SWEEP = (2, 4, 8, 16, 32, 64, 128)
@@ -121,7 +124,10 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
             flat = compare(mine, want, (w // 128, h // 128))[0]
             if flat > 0.5 * mean:
                 print("            the difference survives coarsening, so it is tonal "
-                      "and not the sampling: a demosaic would have averaged away")
+                      "and not the sampling: a demosaic would have averaged away.")
+                print("            it is upstream of the film's table -- the exposure, "
+                      "the vignette or the glow -- and is more than one stage: "
+                      "scaling the exposure alone moves the shadows the wrong way")
             else:
                 print("            the difference collapses, so it is detail -- grain, "
                       "or the demosaic")

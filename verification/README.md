@@ -87,21 +87,24 @@ owner's, so they are gitignored and are not in the repository**;
 | file | what |
 |---|---|
 | `IMG_<n>.CR2` | the frame, from the card's `100CANON/` |
-| `IMG_<n>-small-darkrooms.jpg` | 720×480, `software=M-FILM darkroom` |
-| `IMG_<n>-half-darkrooms.jpg` | 2736×1824 — half of the 6D's 5472×3648 |
-| `IMG_<n>-full-filmrolllab.jpg` | 5472×3648 — one to one, `software=filmroll lab` |
+| `IMG_<n>-small-darkrooms.jpg` | 720×480 — the algorithmic small print, `software=M-FILM darkroom` |
+| `IMG_<n>-half-darkrooms.jpg` | 2736×1824 — the camera's Large on this body, `software=M-FILM darkroom` |
+| `IMG_<n>-full-filmrolllab.jpg` | 5472×3648 — one to one, **Darkrooms' own, and the reference** |
 
 Two things about these matter to reading the numbers:
 
-* The 720×480 and 2736×1824 prints are **mfilm's own darkroom**, so they are held
-  to mfilm's limit like any other oracle (0.150 and 0.097 on the mean, both well
-  inside it). They are also *full colour*, where mfilm's simulator writes the
-  screen's print only into its 240-colour palette — so they check Small more
-  sharply than `portra400-screen.ppm` can.
-* The 5472×3648 print is from **a different program**, and is the only 1:1 print
-  of a real frame that exists. It is a **peer, not an oracle**, so its number
-  (0.638 on the mean) is read together with the shape of the difference: it
-  survives coarsening, which makes it tonal rather than sampling. See `README.md`.
+* The 720×480 print is **not Darkrooms':** Darkrooms does not develop at that
+  size, and the small print is developed algorithmically instead — the code for it
+  is in the fork. It carries mfilm's own `software` tag because it is mfilm's own
+  arithmetic, so it is held to mfilm's limit like any other oracle (0.150 on the
+  mean). Being *full colour*, it checks Small more sharply than mfilm's simulator
+  can, which writes the screen's print only into its 240-colour palette.
+* The 2736×1824 print is mfilm's own darkroom too — the camera's Large on this
+  body — and is held to the same limit (0.097 on the mean).
+* The 5472×3648 print is **Darkrooms' and is the reference.** Full size is the one
+  size only Darkrooms produces. Ours agrees with it at 0.638 on the mean, inside
+  mfilm's limit, and the difference is tonal rather than sampling — it survives
+  coarsening, which a demosaic difference could not. See `README.md`.
 
 They live on `katsumi`, which is not part of this repository:
 
