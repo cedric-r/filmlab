@@ -76,6 +76,36 @@ comment and never closes it, swallowing the rest of `finish()` and `make_thumb()
 so the compiler reports `invalid storage class for function` from line 2918.
 `04353b9` closed it. If a checkout of this branch will not build, that is why.
 
+## The pinned oracle is an EOS M oracle
+
+**`devtest` is built with no camera configured**, so its `#if` chains fall to
+their `#else` and it develops **every** frame with the EOS M's scale (13600) and
+the EOS M's sensor colours. On mfilm's own `SAMPLE.CR2`, an EOS M, that is
+correct and invisible — which is why `check-develop.py` matches it to 0.045. On a
+Canon EOS 6D that scale is 13.9 per cent out: the pinned build reads **0.908**
+from Darkrooms' print of `IMG_7794` where the truth is 0.62, and mfilm's own check
+of issue #132 read 0.92 for the same reason until **694b59b, "the body's scale and
+colours come from the frame"** (2026-11-26, one day after this pin) fixed it by
+reading the body's name out of the frame and looking it up.
+
+So: **a frame from any body other than the EOS M must not be held against this
+`devtest`.** Use mfilm built with `-DCONFIG_<body>`, or a build that reads the
+name from the frame, or the photographer's own prints in
+`verification/darkrooms/` — which is what `tools/check-darkrooms.py` already does,
+on an EOS 6D.
+
+`694b59b` is **not** a drop-in replacement for this pin: it lives on
+`white-from-frame` and **lacks the grain work** `darkroom-grain-size` carries (on
+the EOS M sample the raw dumps and the Large JPEG are byte-identical, but the
+screen print and Medium are not). The body fix and the grain fix are on disjoint
+branches, and `694b59b` is not merged.
+
+filmlab itself reads the body from the frame (`engine/raw.py`, `engine/frame.py`),
+so it develops a 6D frame the way mfilm's fixed build does: on `IMG_7794` it prints
+**mul 19667**, the number `694b59b`'s own message gives for a 6D build, where the
+pinned mfilm sits at 0.908 from Darkrooms and filmlab sits at 0.616 — filmlab is
+ahead of the oracle it is checked against on that frame.
+
 ## The photographer's own prints, which are not here
 
 `verification/darkrooms/` holds a real roll — CineStill 800T on an **EOS 6D**,
@@ -107,7 +137,10 @@ Two things about these matter to reading the numbers:
   mean). Being *full colour*, it checks Small more sharply than mfilm's simulator
   can, which writes the screen's print only into its 240-colour palette.
 * The 2736×1824 print is mfilm's own darkroom too — the camera's Large on this
-  body — and is held to the same limit (0.097 on the mean).
+  body — and is held to the same limit (0.097 on the mean). It is **the camera's
+  own build** (mfilm on the card, which knows its body), so it is the body-correct
+  print, 0.618 from Darkrooms. The pinned `devtest` would read 0.908 on this frame;
+  see "The pinned oracle is an EOS M oracle" above.
 * The two `filmroll lab` prints are **Darkrooms'**, and the 5472×3648 one is Full's
   reference: full size is the one size only Darkrooms produces. Ours agrees with
   the full-size one at 0.638 on the mean, inside mfilm's limit.
