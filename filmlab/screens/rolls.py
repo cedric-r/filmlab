@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
 
 from .develop_panel import DevelopPanel
 from ..model import Roll, Source, short_name
-from .develop_panel import DevelopPanel
 from ..widgets.canister import Canister
 from ..widgets.filmstrip import FilmStrip
 from ..widgets.tick import Tick
