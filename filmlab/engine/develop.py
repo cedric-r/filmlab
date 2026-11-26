@@ -467,6 +467,18 @@ class Develop:
         vx = 3 if q0 else 2 if q1 else 1 if q2 else 0
         hal = np.array(self.hal)[None, None, :]
 
+        # Everything below is int32, which is mfilm's own width for it. That is a fact about the
+        # taps and not a hope: `grain_row` in fos_dev.c is `int h = q3 * w[x & 7]` and the comment
+        # there is "the 8 bits off each keeps the products in 32", and the row about the pixel is
+        # `int v` and `int k[4]`. So the bound is arithmetic. A draw runs -32768..32767, so the
+        # first row is at most (q3 + 2 (q2 + q1 + q0)) * 32768, the second the same factor again off
+        # the first's eighth, and the luma mix 887 + 512 of the second's. These are those, and they
+        # are asserted because a wrap would be silent and would move the print by a little.
+        _t = q3 + 2 * (q2 + q1 + q0)
+        assert _t * 32768 < 2 ** 31, "the grain's first row can leave int32"
+        assert _t * (_t * 32768 >> 8) < 2 ** 31, "the grain's row blend can leave int32"
+        assert (_t * (_t * 32768 >> 8) >> 8) * (887 + 512) < 2 ** 31, "the shared draw can leave int32"
+
         draws = None
         if grain:
             xs = np.arange(-vx, w + vx, dtype=np.int64)
@@ -490,7 +502,7 @@ class Develop:
             if not grain:
                 rgb[y0:y1] = out
                 continue
-            o = out.astype(np.int64)
+            o = out.astype(np.int32)          # mfilm's `int`: 255 * 256 at the widest, in `l`
             l = (o[..., 0] * 54 + o[..., 1] * 183 + o[..., 2] * 19) >> 8
             wgt = grain_weight(l)
             k = []
@@ -498,7 +510,7 @@ class Develop:
                 # the tap rows about this block: output row i wants the window
                 # [i, i + 2vx], so row r of it is `d[r:r + nb]`
                 d = draws[fi][y0:y1 + 2 * vx]                          # (nb+2vx, w+2vx)
-                rows = np.zeros((2 * vx + 1, nb, w), dtype=np.int64)
+                rows = np.zeros((2 * vx + 1, nb, w), dtype=np.int32)
                 for r in range(2 * vx + 1):
                     hrow = q3 * d[r:r + nb][:, vx:vx + w]
                     if q2:
@@ -527,7 +539,10 @@ class Develop:
                 # too. Rounding instead was tried and measured against Darkrooms' own print:
                 # it moved the match away from Darkrooms (0.616 -> 0.695) *and* away from
                 # mfilm, so the bias is shared and not a difference to close.
-                v = o[..., ch] + (((shared * grain) >> 15) * wgt >> 16)
+                # mfilm's `(long) shared * grain >> 15` -- the one place its C goes wider than
+                # int, and so the one place this does. Written as an int64 scalar so numpy widens
+                # rather than quietly wrapping the int32 `shared`.
+                v = o[..., ch] + (((shared * np.int64(grain)) >> 15) * wgt >> 16)
                 rgb[y0:y1, :, ch] = np.clip(v, 0, 255).astype(np.uint8)
         return rgb
 
