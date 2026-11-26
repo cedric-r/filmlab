@@ -13,8 +13,12 @@ enters (mixing a look into a table) is float32, so the same input gives the same
 bytes on any machine.
 
 The frames are mfilm's own sample, which `mfilm-reference.py sync` fetches, and
-the photographer's IMG_7794, which is not in the repository. Either is skipped
-when it is not here.
+three frames of the photographer's roll 096, which are not in the repository: IMG_7794
+at Large and Full, and IMG_7796 -- the same body and the same film -- at Large and Full
+so that the portrait path is covered too, since _full_linear transposes and flips a
+portrait frame's picture and no landscape frame can reach that. Each is skipped when it
+is not here, and copying them from the roll on the card is
+`cp IMG_7794.CR2 IMG_7796.CR2 verification/darkrooms/`.
 
     tools/check-print.py            the hashes, and whether they are the ones
     tools/check-print.py --retake   print the lines to paste, after a change meant
@@ -50,6 +54,10 @@ PRINTS = {
     ("SAMPLE.CR2", "portra400", "FULL"): "4ef30a4c39630e3d",
     ("IMG_7794.CR2", "cinestill800t", "LARGE"): "491cffe59c8162ed",
     ("IMG_7794.CR2", "cinestill800t", "FULL"): "6f0516feb00a1722",
+    #: the same roll, the same body, the same film, and the only portrait frame here:
+    #: without it the one-to-one path's transpose and flips are never exercised
+    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "024f1bf0ffe9ae96",
+    ("IMG_7796.CR2", "cinestill800t", "FULL"): "ca0280c96b739cae",
 }
 
 
