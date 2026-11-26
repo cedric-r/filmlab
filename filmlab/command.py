@@ -94,7 +94,8 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
 
 
 def process_folder(folder, out=None, film=None, size="full", tables=None,
-                   scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92) -> int:
+                   scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
+                   jobs: int | None = None) -> int:
     """A whole folder of photographs: every roll its records describe.
 
     `film` is only ever for frames no record names, because a record always knows
@@ -104,7 +105,7 @@ def process_folder(folder, out=None, film=None, size="full", tables=None,
     from .folder import process
 
     process(Path(folder), out=out, film=film, size=size, tables=tables,
-            scan_key=scan_key, quality=quality)
+            scan_key=scan_key, quality=quality, jobs=jobs)
     return 0
 
 
@@ -124,6 +125,9 @@ def main(argv=None) -> int:
     ap.add_argument("--tables", metavar="DIR",
                     help="a card's ML/DARKROOM, or a copy of one, holding LOOKnn.LUT")
     ap.add_argument("--quality", type=int, default=92, help="the JPEG's quality (92, as mfilm)")
+    ap.add_argument("--jobs", type=int, default=None,
+                    help="how many frames at once, one process each (default: as many as"
+                         " the memory a frame needs allows, up to the cores; 1 is one at a time)")
     ap.add_argument("--key", choices=("darkrooms", "mfilm"), default="darkrooms",
                     help="which scanner key to develop with: the desktop's 0.105, or"
                          " mfilm's own 0.11 (default darkrooms)")
@@ -137,7 +141,7 @@ def main(argv=None) -> int:
         if where.is_dir():
             return process_folder(where, out=args.out, film=args.film,
                                   size=args.print_size or "full", tables=args.tables,
-                                  scan_key=key, quality=args.quality)
+                                  scan_key=key, quality=args.quality, jobs=args.jobs)
         return develop(args.develop, args.film or DEFAULT_FILM,
                        args.print_size or "large", out=args.out,
                        tables=args.tables, quality=args.quality, scan_key=key)

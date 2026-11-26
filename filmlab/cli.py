@@ -9,7 +9,8 @@ from __future__ import annotations
 import sys
 
 # the flags that mean "the command line, not the window"
-COMMAND_LINE = ("--films", "--develop", "--tables", "--print", "--out", "--film", "--key")
+COMMAND_LINE = ("--films", "--develop", "--tables", "--print", "--out", "--film",
+                "--key", "--jobs")
 
 
 def main(argv=None) -> int:

@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import multiprocessing as mp
+import os
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +37,55 @@ GROUND = (11, 11, 10)
 INK = (236, 232, 225)
 AMBER = (236, 168, 52)
 HAIRLINE = (43, 42, 39)
+
+
+#: what one frame wants, in MB, measured rather than guessed
+#: (`probe-parallel.py`, an EOS 6D frame of 5472x3648): Full is 2590, and the
+#: smaller sizes are a fair multiple of the pixels. It is more than the machine
+#: has cores for, so the worker count is sized on memory first.
+PEAK_MB = {Size.FULL: 2590, Size.LARGE: 715, Size.MEDIUM: 420, Size.SMALL: 156}
+
+#: what a worker loads once: the films, and the card's tables if there are any
+_WORKER: dict = {}
+
+
+def worker_count(size=Size.FULL, cpus: int | None = None) -> int:
+    """How many frames at once: what the machine *has*, not what it offers.
+
+    Eight cores and 2.5 GB a frame is four frames on a 24 GB machine, not eight,
+    and a frame that does not fit is slower than a frame that waits. Falls back to
+    half the cores where there is no `/proc/meminfo` to read, rather than to all
+    of them.
+    """
+    cpus = cpus or os.cpu_count() or 1
+    peak = PEAK_MB.get(size_of(size), 2572)
+    try:
+        with open("/proc/meminfo") as fh:
+            available_mb = next(int(line.split()[1]) for line in fh
+                                if line.startswith("MemAvailable")) // 1024
+    except (OSError, StopIteration):
+        return max(1, cpus // 2)
+    return max(1, min(cpus, int(available_mb * 0.75 // peak)))
+
+
+def _worker_init(tables) -> None:
+    _WORKER["stocks"] = {s.key: s for s in load_stocks()}
+    _WORKER["shipment"] = Shipment(tables) if tables else None
+
+
+def _worker_one(task) -> Path:
+    """One frame, in a worker, writing its own JPEG.
+
+    Nothing comes back but the path: a frame at Full is 2.5 GB and it does not go
+    down a pipe to be saved in the parent.
+    """
+    raw, out, film_key, size_name, scan_key, quality = task
+    look = _WORKER["stocks"][film_key]
+    shipment = _WORKER["shipment"]
+    table = shipment.of(look) if shipment is not None else None
+    frame = Frame(raw)
+    Develop(frame, look, table, scan_key=scan_key).save_jpeg(out, size_of(size_name), quality)
+    return out
 
 
 def film_by_key(key: str):
@@ -142,38 +194,78 @@ def contact_sheet(paths: list[Path], roll: Roll, film_name: str, out: Path,
     return out
 
 
-def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table=None,
+def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, tables=None,
                  scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
-                 on_frame=None, overwrite: bool = False) -> list[Path]:
-    """Every frame the record names, into `into`, named as the record numbers it."""
+                 on_frame=None, overwrite: bool = False, jobs: int | None = None) -> list[Path]:
+    """Every frame the record names, into `into`, named as the record numbers it.
+
+    Frames do not depend on each other, so with `jobs` above one they go round a
+    pool, one frame a process; each writes its own JPEG and the parent is told as
+    each lands. `on_frame` is called in the parent either way, with the frame and
+    its place, so a window can show a roll going through without knowing which
+    road it took.
+    """
     from PIL import Image
 
     into.mkdir(parents=True, exist_ok=True)
     folder = Path(raws)
-    written: list[Path] = []
-    for i, exposure in enumerate(roll.frames, 1):
+    jobs = worker_count(size) if jobs in (None, 0) else max(1, int(jobs))
+
+    todo, written, cached = [], [], []
+    for exposure in roll.frames:
         raw = folder / exposure.file
         out = into / frame_name(exposure)
         if not raw.is_file():
             print(f"    {exposure.n:02d}  {exposure.file}: not here")
             continue
-        if out.is_file() and not overwrite:
-            if on_frame:
-                on_frame(roll, exposure, out, i, len(roll.frames), True)
-            written.append(out)
-            continue
-        frame = Frame(raw)
-        rgb = Develop(frame, look, table, scan_key=scan_key).picture(size)
-        Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=quality, subsampling=2)
         written.append(out)
-        if on_frame:
-            on_frame(roll, exposure, out, i, len(roll.frames), False)
+        if out.is_file() and not overwrite:
+            cached.append(exposure)
+        else:
+            todo.append((raw, out, look.key, SIZE_NAMES[size], scan_key, quality))
+
+    if cached and on_frame:
+        for exposure in cached:
+            on_frame(roll, exposure, into / frame_name(exposure), exposure.n,
+                     len(roll.frames), True)
+
+    if jobs > 1 and len(todo) > 1:
+        # rawpy warns that a forked process using it can deadlock, OpenMP being on
+        # in its build, and this engine's raw path goes through rawpy. A deadlock
+        # is the worst kind of failure -- no error, no end -- so the workers are
+        # spawned and each pays a second of start-up. The first call in a process
+        # sets the method; a second one without `force` raises.
+        try:
+            mp.set_start_method("spawn", force=True)
+        except RuntimeError:
+            pass
+        print(f"    {len(todo)} frame(s), {jobs} at a time")
+        with ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
+                                 initargs=(tables,)) as pool:
+            futures = [pool.submit(_worker_one, task) for task in todo]
+            seen = 0
+            for future in as_completed(futures):
+                out = future.result()
+                seen += 1
+                print(f"    {out.name}  [{seen}/{len(todo)}]")
+                if on_frame:
+                    on_frame(roll, None, out, seen, len(todo), False)
+    else:
+        shipment = Shipment(tables) if tables else None
+        table = shipment.of(look) if shipment is not None else None
+        for i, (raw, out, _, _, _, _) in enumerate(todo, 1):
+            frame = Frame(raw)
+            rgb = Develop(frame, look, table, scan_key=scan_key).picture(size)
+            Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=quality, subsampling=2)
+            print(f"    {out.name}  [{i}/{len(todo)}]")
+            if on_frame:
+                on_frame(roll, None, out, i, len(todo), False)
     return written
 
 
 def process(folder, out=None, film=None, size=Size.FULL, tables=None,
             scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
-            on_frame=None, overwrite: bool = False) -> int:
+            on_frame=None, overwrite: bool = False, jobs: int | None = None) -> int:
     """A whole folder: every roll its records describe, then anything loose.
 
     Returns the number of prints written. `film` only ever applies to frames no
@@ -199,7 +291,9 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
             return None
         return shipment.of(look)
 
-    print(f"  {folder}: {len(rolls)} roll(s), {len(spread)} frame(s) in no record")
+    jobs = worker_count(size) if jobs in (None, 0) else max(1, int(jobs))
+    print(f"  {folder}: {len(rolls)} roll(s), {len(spread)} frame(s) in no record"
+          + (f", {jobs} frame(s) at a time" if jobs > 1 else ""))
     total = 0
     for roll in rolls:
         look = film_by_key(roll.film)
@@ -210,8 +304,8 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
                              Path(out) if out else folder.parent)
         print(f"  ROLL_{roll.number}  {look.name}  {roll.loaded}  "
               f"{len(roll.frames)} frame(s) -> {into.name}")
-        paths = develop_roll(roll, look, folder, into, size=size, table=table_for(look),
-                             scan_key=scan_key, quality=quality,
+        paths = develop_roll(roll, look, folder, into, size=size, tables=tables,
+                             scan_key=scan_key, quality=quality, jobs=jobs,
                              on_frame=on_frame, overwrite=overwrite)
         if paths:
             record = roll.record(look.key)
@@ -236,8 +330,8 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
                 into = output_folder(roll, getattr(look, "short", None) or look.key,
                                      Path(out) if out else folder.parent)
                 print(f"  loose, as {look.name} -> {into.name}")
-                total += len(develop_roll(roll, look, folder, into, size=size, table=table_for(look),
-                                          scan_key=scan_key, quality=quality,
+                total += len(develop_roll(roll, look, folder, into, size=size, tables=tables,
+                                          scan_key=scan_key, quality=quality, jobs=jobs,
                                           on_frame=on_frame, overwrite=overwrite))
         else:
             print("  (give --film to develop those; a loose frame has no film of its own)")
