@@ -1,11 +1,17 @@
-"""A strip of frames, drawn: the roll's thumbnail on a card, and the contact
-sheet at the end. With no developed pictures to show it draws the frames as a
-dim warm gradient, which is what a frame looks like before the lights are on."""
+"""A strip of frames, drawn: a roll's own prints on a card, and the contact
+sheet at the end.
+
+``pictures`` is one entry a frame, in order, and an entry may be None: a frame
+whose picture is missing keeps the dim warm gradient, which is what a frame looks
+like before the lights are on. Pictures are drawn to fill their frame, cropped
+rather than letterboxed, and never rounded, framed or shadowed -- the same rule
+the photographs keep everywhere else in the app.
+"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 STRIP = QColor("#191713")          # the film base
@@ -17,17 +23,56 @@ FRAME_BW_BOTTOM = QColor("#212121")
 PAPER = QColor("#e9e4d8")
 
 
+def _as_pixmap(item) -> QPixmap | None:
+    """A QPixmap from a QPixmap or a path, or None if there is nothing to draw."""
+    if item is None:
+        return None
+    if isinstance(item, QPixmap):
+        return item if not item.isNull() else None
+    pm = QPixmap(str(item))
+    return None if pm.isNull() else pm
+
+
+def _crop(pm: QPixmap, rect: QRectF) -> QRectF:
+    """The piece of a picture to draw so it fills a frame: crop, never stretch.
+
+    A frame is the shape of a frame on the film and a photograph is whatever the
+    photographer saw, so the narrower of the two shapes is what survives: the frame
+    is filled and what will not fit comes off both sides evenly.
+    """
+    pw, ph = float(pm.width()), float(pm.height())
+    if pw <= 0 or ph <= 0 or rect.width() <= 0 or rect.height() <= 0:
+        return QRectF(pm.rect())
+    want = rect.width() / rect.height()
+    if pw / ph > want:                   # wider than the frame: crop left and right
+        take = ph * want
+        return QRectF((pw - take) / 2.0, 0.0, take, ph)
+    take = pw / want                     # taller than the frame: crop top and bottom
+    return QRectF(0.0, (ph - take) / 2.0, pw, take)
+
+
 class FilmStrip(QWidget):
     """Frames in a strip, with sprocket holes above and below."""
 
     def __init__(self, count: int = 9, mono: bool = False, height: int = 46,
-                 paper: bool = False, parent: QWidget | None = None):
+                 paper: bool = False, pictures: list | None = None,
+                 parent: QWidget | None = None):
         super().__init__(parent)
         self.count = max(1, count)
         self.mono = mono
         self.paper = paper
+        self.pictures: list = []
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.set_pictures(pictures)
+
+    def set_pictures(self, pictures: list | None) -> None:
+        """One entry a frame, in order; an entry may be None for a frame with no print."""
+        self.pictures = [_as_pixmap(x) for x in (pictures or [])]
+        self.update()
+
+    def has_pictures(self) -> bool:
+        return any(pm is not None for pm in self.pictures)
 
     def paintEvent(self, _event):  # noqa: N802
         p = QPainter(self)
@@ -60,6 +105,10 @@ class FilmStrip(QWidget):
         for i in range(self.count):
             x = window.left() + gap + i * (fw + gap)
             rect = QRectF(x, window.top(), fw, window.height())
+            picture = self.pictures[i] if i < len(self.pictures) else None
+            if picture is not None:
+                p.drawPixmap(rect, picture, _crop(picture, rect))
+                continue
             g = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
             if self.mono:
                 g.setColorAt(0.0, FRAME_BW_TOP)

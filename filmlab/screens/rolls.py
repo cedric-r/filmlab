@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
 from .develop_panel import DevelopPanel
 from ..model import Roll, Source, short_name
 from ..widgets.canister import Canister
+from ..library import pictures as printed_pictures
 from ..widgets.filmstrip import FilmStrip
 from ..widgets.tick import Tick
 
@@ -136,7 +137,7 @@ class RollCard(QFrame):
 
     toggled = Signal(bool)
 
-    def __init__(self, roll: Roll, parent=None):
+    def __init__(self, roll: Roll, parent=None, pictures: list | None = None):
         super().__init__(parent)
         self.roll = roll
         self.setProperty("role", "card")
@@ -163,7 +164,8 @@ class RollCard(QFrame):
         meta.setProperty("role", "faint")
         col.addWidget(meta)
         col.addSpacing(10)
-        self.strip = FilmStrip(roll.frames, mono=roll.stock.mono, height=46)
+        self.strip = FilmStrip(roll.frames, mono=roll.stock.mono, height=46,
+                              pictures=pictures)
         col.addWidget(self.strip)
         outer.addLayout(col, 1)
 
@@ -205,6 +207,7 @@ class RollsScreen(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rolls: list[Roll] = []
+        self.prints: dict = {}
         self.source = Source("—", "")
 
         root = QHBoxLayout(self)
@@ -305,8 +308,10 @@ class RollsScreen(QWidget):
     # the panel hands its decision back through this, so the window can start the run
     develop_with = Signal(list, dict)
 
-    def show_rolls(self, source: Source, rolls: list[Roll]):
+    def show_rolls(self, source: Source, rolls: list[Roll],
+                   prints: dict | None = None):
         self.source, self.rolls = source, rolls
+        self.prints = dict(prints or {})
         while self.cards_layout.count() > 1:
             item = self.cards_layout.takeAt(0)
             w = item.widget()
@@ -314,12 +319,22 @@ class RollsScreen(QWidget):
                 w.deleteLater()
         self._cards: list[RollCard] = []
         for roll in rolls:
-            card = RollCard(roll)
+            card = RollCard(roll, pictures=self.pictures_for(roll))
             card.toggled.connect(lambda _=False: self._refresh_bar())
             self.cards_layout.insertWidget(self.cards_layout.count() - 1, card)
             self._cards.append(card)
         self.rail.show_source(source, rolls)
         self._refresh_bar()
+
+    def pictures_for(self, roll: Roll) -> list:
+        """One entry a frame: this roll's own prints, where it has them."""
+        return printed_pictures(roll, getattr(self, "prints", {}))
+
+    def set_prints(self, prints: dict | None = None) -> None:
+        """More prints than when the screen was built, so the strips catch up."""
+        self.prints = dict(prints or {})
+        for card in getattr(self, "_cards", []):
+            card.strip.set_pictures(self.pictures_for(card.roll))
 
     def selected(self) -> list[Roll]:
         return [r for r in self.rolls if r.selected]

@@ -406,8 +406,10 @@ class LightsScreen(QWidget):
         root.addSpacing(18)
         root.addLayout(self._foot())
 
-        from .. import demo  # the screen has something to show with no card in
-        self.show_lights(demo.demo_rolls())
+        # the window fills this in. With no source opened nothing has been
+        # developed, and a screen that invented rolls to fill the space would be
+        # claiming prints that are not there.
+        self.show_lights([])
 
     def _side(self) -> QWidget:
         holder = QWidget()

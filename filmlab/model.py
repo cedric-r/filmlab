@@ -49,6 +49,7 @@ class Roll:
     badge: str = "No roll log"  # or "In the camera"
     loose: bool = False         # frames with no roll log beside them
     selected: bool = False
+    developed: bool = False     # its prints are already on disk
 
     @property
     def caption(self) -> str:
@@ -72,7 +73,7 @@ class Source:
 
     def stats(self, rolls: list[Roll]) -> list[tuple[str, str]]:
         photos = sum(r.frames for r in rolls)
-        to_develop = sum(r.frames for r in rolls if not r.loose)
+        to_develop = sum(r.frames for r in rolls if not r.loose and not r.developed)
         raw = sum(r.raw_bytes for r in rolls)
         return [
             (str(len(rolls)), "rolls"),

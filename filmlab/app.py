@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QVBoxLayout, QWidget)
 
 from . import theme
+from .library import elapsed as printed_seconds, scan
 from .model import Roll, Source
 from .screens.connect import ConnectScreen
 from .screens.develop_panel import DevelopPanel
@@ -93,7 +94,7 @@ class Header(QFrame):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, demo: bool = False, parent=None):
+    def __init__(self, demo: bool = False, folder: str | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("filmlab")
 
@@ -117,13 +118,15 @@ class MainWindow(QMainWindow):
         for w in (self.connect, self.rolls, self.developing, self.lights, self.films):
             self.stack.addWidget(w)
 
-        self.connect.open_folder.connect(self.show_demo_or_rolls)
+        self.connect.open_folder.connect(self.choose_folder)
         self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.lights.back.connect(lambda: self.go("rolls"))
 
         self.demo = demo
-        if demo:
+        if folder:
+            self.open_source(folder)
+        elif demo:
             self._load(*self._demo())
         else:
             self.go("connect")
@@ -135,16 +138,30 @@ class MainWindow(QMainWindow):
         from . import demo as demo_mod
         return demo_mod.demo_source(), demo_mod.demo_rolls()
 
-    def _load(self, source: Source, rolls: list[Roll]):
+    def _load(self, source: Source, rolls: list[Roll],
+              prints: dict | None = None, seconds: int | None = None):
         self.header.set_source(source.label)
-        self.rolls.show_rolls(source, rolls)
+        self.rolls.show_rolls(source, rolls, prints)
+        self.lights.show_lights(rolls, prints or {}, seconds)
         self.go("rolls")
 
-    def show_demo_or_rolls(self):
-        if self.demo:
-            self._load(*self._demo())
-        else:
-            self.header.set_state("NO SOURCE")
+    def open_source(self, root, dest: str | None = None) -> None:
+        """Read a folder and show what is in it: its rolls, and any prints of them."""
+        try:
+            source, rolls, prints = scan(root, dest)
+        except OSError:
+            self.header.set_state("COULD NOT READ THAT FOLDER")
+            return
+        self._load(source, rolls, prints, printed_seconds(prints))
+        if not rolls:
+            self.header.set_state("NO ROLLS IN THIS FOLDER")
+
+    def choose_folder(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        root = QFileDialog.getExistingDirectory(self, "Open a folder of RAW files")
+        if root:
+            self.open_source(root)
 
     def _develop(self, rolls: list[Roll], settings: dict | None = None):
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
@@ -163,6 +180,8 @@ class MainWindow(QMainWindow):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="filmlab", description="A desktop developer for film rolls.")
+    ap.add_argument("--source", metavar="FOLDER",
+                    help="open this folder of RAW files instead of the Connect screen")
     ap.add_argument("--demo", action="store_true",
                     help="show made-up rolls, so the screens have something in them")
     ap.add_argument("--shot", metavar="PNG",
@@ -177,7 +196,8 @@ def main(argv=None) -> int:
     app.setApplicationDisplayName("filmlab")
     app.setStyleSheet(theme.stylesheet())
 
-    win = MainWindow(demo=args.demo or bool(args.shot))
+    win = MainWindow(demo=args.demo or (bool(args.shot) and not args.source),
+                     folder=args.source)
     w, _, h = args.size.partition("x")
     win.resize(int(w), int(h))
 
