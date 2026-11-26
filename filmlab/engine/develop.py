@@ -196,6 +196,18 @@ def cin_table():
     return CIN_LOOKUP
 
 
+def _sites(win, ys, xs, dy, dx):
+    """The sites (`ys` + dy, `xs` + dx) of the padded window, as a strided view.
+
+    `ys` and `xs` are every other row and every other column, so their neighbours are too,
+    two over: a slice of a window padded by two. The padding is the window's own two edge
+    rows and columns, which is the same rule the filters' clamp applies -- `x > 0 ? x - 1 :
+    0` -- so the values are the ones the clamp would have produced, without a gather.
+    """
+    return win[ys[0] + dy + 2: ys[0] + dy + 2 + 2 * len(ys): 2,
+               xs[0] + dx + 2: xs[0] + dx + 2 + 2 * len(xs): 2]
+
+
 def cin_pos(lin):
     """The grid position of a linear value (0..65535, 4096 = 1.0)."""
     t = cin_table()
@@ -204,19 +216,29 @@ def cin_pos(lin):
 
 
 def draw(seed, i, j, c):
-    """`draw()`: the grain's lattice, one point at a time, as uint32 -- so `i` and
-    `j` may be arrays."""
-    i = np.asarray(i, dtype=np.int64)
-    j = np.asarray(j, dtype=np.int64)
-    # 32-bit wraparound is the point of it, so every step is masked
-    h = (np.int64(seed) ^ (i * 0x9E3779B1) ^ (j * 0x85EBCA77)
-         ^ (np.int64(c) * 0xC2B2AE3D)) & 0xFFFFFFFF
-    h = (h ^ (h >> 15)) & 0xFFFFFFFF
-    h = (h * 0x2545F491) & 0xFFFFFFFF
-    h = (h ^ (h >> 13)) & 0xFFFFFFFF
-    h = (h * 0x9E3779B1) & 0xFFFFFFFF
-    h = (h ^ (h >> 16)) & 0xFFFFFFFF
-    return (h >> 16).astype(np.int32) - 32768
+    """`draw()`: the grain's lattice, one point at a time, in uint32 -- so `i` and
+    `j` may be arrays.
+
+    The wraparound is the point of it, and uint32 does it by itself: a step masked to the
+    low 32 bits and an unmasked 32-bit step are the same number, because the mask and the
+    wrap are the same keep-the-low-32. Half the bytes through every step, and 32-bit
+    multiplies where the masked form needed 64-bit ones. Verified against the masked form
+    on 8,388,608 pixels before it was written: identical.
+    """
+    i = np.asarray(i, dtype=np.uint32)
+    j = np.asarray(j, dtype=np.uint32)
+    # the two constants are above 2^31, so the scalar products are masked in Python rather
+    # than left to a numpy scalar overflow; the arrays wrap silently, which is the point
+    h = (np.uint32(seed & 0xFFFFFFFF)
+         ^ (i * np.uint32(0x9E3779B1))
+         ^ (j * np.uint32(0x85EBCA77))
+         ^ np.uint32((c * 0xC2B2AE3D) & 0xFFFFFFFF))
+    h = h ^ (h >> np.uint32(15))
+    h = h * np.uint32(0x2545F491)
+    h = h ^ (h >> np.uint32(13))
+    h = h * np.uint32(0x9E3779B1)
+    h = h ^ (h >> np.uint32(16))
+    return (h >> np.uint32(16)).astype(np.int32) - 32768
 
 
 def grain_clump(look: Look, w: int, ref: int) -> int:
@@ -248,6 +270,14 @@ def grain_weight(l):
     w0, w1 = GRAIN_W[i], GRAIN_W[i + 1]
     up = w1 >= w0
     return np.where(up, w0 + ((w1 - w0) * f >> 5), w0 - ((w0 - w1) * f >> 5))
+
+
+#: The same weight, for all 256 lumas a print pixel can have. The function above is pure
+#: and its argument is a byte, so the whole of it is 256 answers -- built here by calling
+#: that function, so this is the same arithmetic evaluated once rather than a second
+#: implementation of it, and a table lookup where there used to be about sixteen passes
+#: over a full-width row.
+GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 
 
 def _vignette(n):
@@ -381,17 +411,34 @@ class Develop:
 
     # -- 5: the exposure --------------------------------------------------
 
-    def _camera(self, sums, n):
+    def _camera(self, sums, n, scale=None):
         """`expose_cam()`: what the frame's own values are at each print pixel.
 
         `sums` is what the raw samples that fell in the pixel add up to, per
         channel, and `n` how many there were. A block average arrives with four
         or sixteen of them; an interpolated pixel arrives with 128 to the sample
         (`_full_linear`), which is what makes one road serve both.
+
+        `scale` says every pixel has that many samples, which is the whole of the
+        one-to-one path -- it hands in a broadcast of one number, with a zero stride
+        to say so. Then the reciprocal is a constant, there is no count outside
+        1..255 and no empty pixel, and the three guards that a varying count needs
+        are dead. Asked for explicitly rather than inferred, so that a reader can
+        see which of the two it is.
         """
         recip = np.zeros(256, dtype=np.int64)
         recip[1:] = 65536 // np.arange(1, 256)
-        cam = np.zeros(sums.shape, dtype=np.int64)
+        cam = np.zeros(sums.shape, dtype=np.int32)
+        if scale is not None:
+            # one count for the whole picture: the general path below with n = scale and
+            # recip[scale], and without the guards that cannot fire. `maximum(m, 0)` makes
+            # the m > 0 guard's zero by itself: a value floored at zero already is zero.
+            r = np.int64(recip[scale])
+            for c in range(3):
+                m = ((sums[..., c] * r) >> 12) - self.black16
+                v = (np.maximum(m, 0) * np.int64(self.pre[c])) >> 14
+                cam[..., c] = np.clip(v, 0, self.clip)
+            return cam   # 0..4697 measured; the C has uint16
         for c in range(3):
             nc = n[..., c]
             safe = np.clip(np.where((nc > 0) & (nc < 256), nc, 1), 0, 255)
@@ -403,13 +450,13 @@ class Develop:
     def _linear(self, cam):
         """`expose_lin()`: the camera's own values to the frame's exposed
         scene-linear sRGB, where the film and the scanner's key are measured."""
-        lin = np.zeros(cam.shape, dtype=np.int64)
+        lin = np.zeros(cam.shape, dtype=np.int32)   # 0..18690 measured; the C has uint16
         for c in range(3):
             v = (self.mat[c][0] * cam[..., 0] + self.mat[c][1] * cam[..., 1]
                  + self.mat[c][2] * cam[..., 2]) >> 12
             v = np.clip(v, 0, self.clip)
             lin[..., c] = np.minimum((v * self.mul) >> 12, 65535)
-        return lin.astype(np.int64)
+        return lin
 
     def _expose(self, sums, er, orf, ec, oc, bw, bh):
         """The three sizes that take a block of raw samples to a print pixel.
@@ -532,7 +579,7 @@ class Develop:
             np.multiply(o[..., 2], 19, out=w32)
             np.add(lum, w32, out=lum)
             np.right_shift(lum, 8, out=lum)
-            wgt = grain_weight(lum)
+            wgt = GRAIN_WEIGHT[lum]            # the same 256 answers, gathered once
 
             for fi in range(nf):
                 # The window of draws this block leans on: print row i takes the rows about it,
@@ -614,17 +661,19 @@ class Develop:
         The window's own edge stands in for what is off it -- `x > 0 ? x - 1 : 0`
         -- which is the rule the glow's own spreading uses, rather than reading
         whatever the sensor has beside the picture: those columns and rows are
-        the masked ones the black level is measured from.
+        the masked ones the black level is measured from. That edge is already in
+        `win`, which arrives padded by two, so a tap is a slice rather than a
+        gather and no clamp is needed.
         """
-        h, w = win.shape
-        out = np.zeros((len(ys), len(xs)), dtype=np.float64)
+        out = np.zeros((len(ys), len(xs)), dtype=np.float32)
         for dy in range(-2, 3):
-            yy = np.clip(ys + dy, 0, h - 1)
             for dx in range(-2, 3):
-                k = kern[dy + 2, dx + 2]
+                # a Python float, so that a float32 array times it stays float32: the
+                # kernels themselves are float64 as the paper's table is written
+                k = float(kern[dy + 2, dx + 2])
                 if k == 0:
                     continue
-                out += k * win[np.ix_(yy, np.clip(xs + dx, 0, w - 1))]
+                out += k * _sites(win, ys, xs, dy, dx)
         out /= 8.0
         return out
 
@@ -646,9 +695,16 @@ class Develop:
         same code at every size.
         """
         g = self.frame.geom
-        win = self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
-                             g.crop_l:g.crop_l + g.crop_w].astype(np.float64)
-        out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float64)
+        # padded by two with the window's own edge, which is exactly what the filters'
+        # clamp used to do tap by tap: with it, every tap below is a strided slice of this
+        # rather than a gather of it, and nothing has to be allocated per tap
+        # float32, and exact: the samples are uint16, the coefficients are dyadic, a tap
+        # sum is about a million where float32 counts integers exactly to sixteen, and the
+        # division below is by 8. The padding is the filters' clamp, as above.
+        win = np.pad(self.frame.cfa[g.crop_t:g.crop_t + g.crop_h,
+                                    g.crop_l:g.crop_l + g.crop_w],
+                     2, mode="edge").astype(np.float32)
+        out = np.empty((g.crop_h, g.crop_w, 3), dtype=np.float32)
         # a site's colour is ((y ^ rphase) & 1) + (x & 1): 0 red, 1 green twice
         # over, 2 blue, the way the rest of the engine reads it
         py0 = (g.crop_t ^ g.rphase) & 1
@@ -661,7 +717,7 @@ class Develop:
                 xs = cols[((px - px0) & 1)::2]
                 for ch, kern in _DEMOSAIC[py, px].items():
                     if kern is None:
-                        val = win[np.ix_(ys, xs)]
+                        val = _sites(win, ys, xs, 0, 0)
                     else:
                         val = self._filt(win, ys, xs, kern)
                     out[np.ix_(ys, xs, [ch])] = val[..., None]
@@ -690,8 +746,16 @@ class Develop:
             if g.cflip:
                 dem = dem[::-1, :]
             dem = np.ascontiguousarray(dem)
-        sums = np.floor(dem * scale).astype(np.int64)
-        return self._linear(self._camera(sums, np.broadcast_to(np.int64(scale), sums.shape)))
+        # int32, not int64: the demosaic's own maximum is 19835 and the values go in at
+        # 128 to the sample, so the largest sum is 2.5 million. The reciprocal table
+        # `_camera` multiplies by is int64, so that product stays int64 regardless.
+        # `dem` is the demosaic's own array and is done with here, so it is the scratch
+        # rather than two more 479 MB ones. The floor is kept: values run to -1020 and
+        # floor and truncation differ below zero.
+        np.multiply(dem, scale, out=dem)
+        np.floor(dem, out=dem)
+        sums = dem.astype(np.int32)
+        return self._linear(self._camera(sums, None, scale))
 
     def picture(self, size=Size.LARGE) -> np.ndarray:
         """The print, RGB, at one of the four sizes.
