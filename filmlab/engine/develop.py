@@ -403,13 +403,13 @@ class Develop:
     def _linear(self, cam):
         """`expose_lin()`: the camera's own values to the frame's exposed
         scene-linear sRGB, where the film and the scanner's key are measured."""
-        lin = np.zeros(cam.shape, dtype=np.int64)
+        lin = np.zeros(cam.shape, dtype=np.int32)   # 0..18690 measured; the C has uint16
         for c in range(3):
             v = (self.mat[c][0] * cam[..., 0] + self.mat[c][1] * cam[..., 1]
                  + self.mat[c][2] * cam[..., 2]) >> 12
             v = np.clip(v, 0, self.clip)
             lin[..., c] = np.minimum((v * self.mul) >> 12, 65535)
-        return lin.astype(np.int64)
+        return lin
 
     def _expose(self, sums, er, orf, ec, oc, bw, bh):
         """The three sizes that take a block of raw samples to a print pixel.
