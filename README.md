@@ -125,20 +125,27 @@ Darkrooms produces — and the 5472×3648 print of the photographer's own frame 
 Darkrooms'. Ours agrees with it at dE2000 **mean 0.638, worst block 1.722** —
 inside mfilm's limit of 1 and 3, and reproducible frame to frame (0.638, 0.634).
 
-The *kind* of that difference is what makes it worth having. It survives
-coarsening — 3.672 at 2×2 blocks, and still **0.650 at 128×128** — where the same
-engine's residual against mfilm's own darkroom at half size collapses (2.805 →
-0.072). A sampling difference *is* detail, and detail averages away; this does
-not. So **the demosaic is not what differs.**
+**And that number is not filmlab's.** Developing the same frame at *half* size
+settles it, because there both programs have a print of their own:
 
-What is left is tonal, and near-uniform across the channels (R ×1.0120, G ×1.0118,
-B ×1.0078): nothing in the deepest shadows, about **+2.5 levels through the
-mid-tones**, easing at the top. That is the shape of a difference *upstream of the
-film's table*, where the curve is steepest — so in the exposure, the vignette or
-the glow. It is **not one exposure factor**: scaling the exposure down by 1.6%
-takes 0.650 to 0.497 and drives the shadows the wrong way, so at least two stages
-differ. Narrowing that needs the rest of the reference corpus, and 10 of its 11
-rolls are portrait.
+| half size, 2736×1824, one frame | mean | worst |
+|---|---|---|
+| ours against **mfilm's** own darkroom | **0.097** | 0.476 |
+| ours against **Darkrooms** | 0.616 | 1.419 |
+| **mfilm's** own darkroom against **Darkrooms** — no filmlab in it at all | 0.618 | 1.392 |
+| *and at full size*, ours against Darkrooms | 0.638 | 1.722 |
+
+Ours is a tenth of a unit from mfilm, and **as far from Darkrooms as mfilm is**.
+The distance to Darkrooms is the two reference programs' own difference — and it
+is the same at both sizes (0.616 at half, 0.638 at full), so **nothing here is
+specific to full size** and the demosaic is not implicated at all.
+
+Darkrooms' own changelog reaches for the same thing from the other side — "a roll
+comes out the same colour here and in the camera" — so the two are aiming at each
+other and landing 0.62 apart. filmlab sits on mfilm's side of that, which is where
+the arithmetic it is built from lives: it reproduces the camera's darkroom to a
+tenth of a unit at every size the camera can draw, and is 0.64 from the desktop's,
+which is exactly as close as the desktop gets to the camera.
 
 ### Two table sets, and they are not the same colour
 
@@ -181,7 +188,7 @@ once per size, and keeps what it writes in `verification/`. Every check is
 | `check-lookup.py` | the tetrahedral lookup against a transliteration of `lut_apply()` — 20,000 positions, and the grid points exactly. It found a wrong corner weight that made every print whose blue was darkest too cool |
 | `check-tables.py` | the 68 look-mixed tables, **byte for byte** (one byte in 737,152 is a float32 knife-edge where an independent float64 evaluation shows ours is the exact answer); and the 68 shipped tables' hashes against the looks we imported |
 | `check-develop.py` | the developed print at **all four sizes**: Small, Medium and Large each against mfilm's own print of that size; Full against Large, against mfilm's own cross-size figures |
-| `check-darkrooms.py` | the developed print against **the photographer's own prints**, on an EOS 6D and CineStill 800T — a body and a film the sample frame never covers. Small 0.150 and Large 0.097 against mfilm's own darkroom; Full 0.638 against **Darkrooms**, which is the reference for that size |
+| `check-darkrooms.py` | the developed print against **the photographer's own prints**, on an EOS 6D and CineStill 800T — a body and a film the sample frame never covers, and **the two reference programs side by side**. Small 0.150 and Large 0.097 against mfilm's own darkroom; 0.616 against Darkrooms, where mfilm's own darkroom is 0.618 from Darkrooms |
 
 ```sh
 ./.venv/bin/python tools/smoke.py     # all of it, ~90 s

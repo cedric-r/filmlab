@@ -87,9 +87,16 @@ owner's, so they are gitignored and are not in the repository**;
 | file | what |
 |---|---|
 | `IMG_<n>.CR2` | the frame, from the card's `100CANON/` |
-| `IMG_<n>-small-darkrooms.jpg` | 720×480 — the algorithmic small print, `software=M-FILM darkroom` |
-| `IMG_<n>-half-darkrooms.jpg` | 2736×1824 — the camera's Large on this body, `software=M-FILM darkroom` |
-| `IMG_<n>-full-filmrolllab.jpg` | 5472×3648 — one to one, **Darkrooms' own, and the reference** |
+Each is named by the `software` tag it carries, which is the one thing about
+these that cannot be guessed from the picture.
+
+| file | what |
+|---|---|
+| `IMG_<n>-small-mfilmdarkroom.jpg` | 720×480 — the algorithmic small print |
+| `IMG_<n>-half-mfilmdarkroom.jpg` | 2736×1824 — the camera's own darkroom |
+| `IMG_<n>-half-filmrolllab.jpg` | 2736×1824 — **Darkrooms** |
+| `IMG_<n>-full-filmrolllab.jpg` | 5472×3648 — one to one, **Darkrooms, Full's reference** |
+
 
 Two things about these matter to reading the numbers:
 
@@ -101,10 +108,15 @@ Two things about these matter to reading the numbers:
   can, which writes the screen's print only into its 240-colour palette.
 * The 2736×1824 print is mfilm's own darkroom too — the camera's Large on this
   body — and is held to the same limit (0.097 on the mean).
-* The 5472×3648 print is **Darkrooms' and is the reference.** Full size is the one
-  size only Darkrooms produces. Ours agrees with it at 0.638 on the mean, inside
-  mfilm's limit, and the difference is tonal rather than sampling — it survives
-  coarsening, which a demosaic difference could not. See `README.md`.
+* The two `filmroll lab` prints are **Darkrooms'**, and the 5472×3648 one is Full's
+  reference: full size is the one size only Darkrooms produces. Ours agrees with
+  the full-size one at 0.638 on the mean, inside mfilm's limit.
+
+* **The half-size pair is what makes those numbers mean anything**, because there
+  both programs have a print. Ours is 0.097 from mfilm's own darkroom and 0.616
+  from Darkrooms, while mfilm's own darkroom is 0.618 from Darkrooms — so our
+  distance from Darkrooms *is* mfilm's, at both sizes. The gap is the two
+  references' own difference, not filmlab's. See `README.md`.
 
 They live on `katsumi`, which is not part of this repository:
 
