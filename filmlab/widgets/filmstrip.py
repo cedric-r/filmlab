@@ -47,22 +47,22 @@ def _as_pixmap(item) -> QPixmap | None:
     return None if pm.isNull() else pm
 
 
-def _crop(pm: QPixmap, rect: QRectF) -> QRectF:
-    """The piece of a picture to draw so it fills a frame: crop, never stretch.
+def _fit(rect: QRectF, pm: QPixmap) -> QRectF:
+    """The whole picture, as large as it goes inside a frame, centred.
 
-    A frame is the shape of a frame on the film and a photograph is whatever the
-    photographer saw, so the narrower of the two shapes is what survives: the frame
-    is filled and what will not fit comes off both sides evenly.
+    A photograph and a frame on the film are different shapes -- a strip's frame is wide
+    and short, and a portrait frame is the other way up from a landscape photograph -- so
+    the picture is fitted inside rather than cropped to fill. Cropping to fill shows the
+    middle of a photograph and throws the rest away, which on a strip of ten frames is
+    most of every picture on the roll.
     """
     pw, ph = float(pm.width()), float(pm.height())
     if pw <= 0 or ph <= 0 or rect.width() <= 0 or rect.height() <= 0:
-        return QRectF(pm.rect())
-    want = rect.width() / rect.height()
-    if pw / ph > want:                   # wider than the frame: crop left and right
-        take = ph * want
-        return QRectF((pw - take) / 2.0, 0.0, take, ph)
-    take = pw / want                     # taller than the frame: crop top and bottom
-    return QRectF(0.0, (ph - take) / 2.0, pw, take)
+        return QRectF(rect)
+    scale = min(rect.width() / pw, rect.height() / ph)
+    width, height = pw * scale, ph * scale
+    return QRectF(rect.left() + (rect.width() - width) / 2.0,
+                  rect.top() + (rect.height() - height) / 2.0, width, height)
 
 
 class FilmStrip(QWidget):
@@ -95,7 +95,16 @@ class FilmStrip(QWidget):
         self._remap()
 
     def _remap(self) -> None:
-        self.pictures = [_as_pixmap(x) for x in self._items]
+        """Draw the previews that have arrived, and leave the rest as they were.
+
+        Only the gaps are looked at: a roll of 36 frames would otherwise re-ask for all
+        36 every time one picture landed.
+        """
+        if len(self.pictures) != len(self._items):
+            self.pictures = [None] * len(self._items)
+        for i, item in enumerate(self._items):
+            if self.pictures[i] is None:
+                self.pictures[i] = _as_pixmap(item)
         self.update()
 
     def has_pictures(self) -> bool:
@@ -133,9 +142,9 @@ class FilmStrip(QWidget):
             x = window.left() + gap + i * (fw + gap)
             rect = QRectF(x, window.top(), fw, window.height())
             picture = self.pictures[i] if i < len(self.pictures) else None
-            if picture is not None:
-                p.drawPixmap(rect, picture, _crop(picture, rect))
-                continue
+
+            # the frame itself, always: a photograph sits in a frame on the film, and
+            # the base is what shows around one that is not the frame's shape
             g = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
             if self.mono:
                 g.setColorAt(0.0, FRAME_BW_TOP)
@@ -147,4 +156,7 @@ class FilmStrip(QWidget):
                 g.setColorAt(0.0, top)
                 g.setColorAt(1.0, FRAME_BOTTOM)
             p.fillRect(rect, g)
+
+            if picture is not None:
+                p.drawPixmap(_fit(rect, picture), picture, QRectF(picture.rect()))
         p.end()

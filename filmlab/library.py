@@ -212,7 +212,13 @@ def pictures(roll: Roll, prints: dict[str, dict]) -> list[Path]:
     by_number = {_frame_number(p): p for p in printed}
     raws = raw_frames(roll)
 
-    count = frames or max([len(printed)] + list(raws) + [0])
+    # A record with nothing shot is not a roll of every frame in the folder: a card that
+    # says "0 exposures" is empty, which is how a roll that was loaded and never used
+    # looks. Only frames with no record at all are counted off the folder.
+    if frames or getattr(roll, "record", None) is not None:
+        count = frames
+    else:
+        count = max([len(printed)] + list(raws) + [0])
     return [by_number.get(i) or raws.get(i) for i in range(1, count + 1)]
 
 

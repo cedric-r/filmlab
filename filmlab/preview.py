@@ -9,32 +9,69 @@ visible the moment its folder is opened.
 Nothing here is developed, colour-managed or measured: it is the camera's own JPEG, and it
 is only for showing which frame is which. The print stays the thing that is dark.
 
-**Reading a file is done off the GUI thread.** Opening one CR2 for its preview costs 175 to
-300 ms, mostly in rawpy opening the file, and a roll is 36 frames -- nine seconds of frozen
-window, and a card folder of 161 photographs would be worse. So the paint path never reads
-anything: it draws what is ready and asks for the rest, and a `ready` signal repaints the
-strip as each picture arrives. The work is cached by path and modification time, so a
-screen redrawn, or a folder reopened, reads nothing at all.
+**The reading happens in worker processes, not on a thread.** Measured on a folder of
+sixteen frames with the interface asking for a tick every 20 ms: the ninetieth-percentile
+gap was **226 ms** and the worst 252, which is rawpy holding the interpreter for most of
+each read. One frame costs 175-300 ms that way, and a card of 152 photographs froze the
+window for the better part of a minute. So the reads go to a small pool of processes -- the
+same machinery, and the same `spawn`, as the develop uses -- and only small PNGs come back
+to be turned into pictures here.
 
-QPixmap belongs to the GUI thread, so the cache holds QImages and the conversion happens
-where the painting does.
+Three other things keep this cheap:
+
+  * the paint path never reads anything. It draws what is ready and asks for the rest.
+  * `ready` is emitted **once per poll**, not once per picture: a strip of 36 frames
+    otherwise redraws 36 times while a roll loads.
+  * a thumbnail is written to a cache beside the app's own data, keyed by path and
+    modification time, so reopening a folder -- or restarting filmlab -- shows the whole
+    roll at once instead of reading it again.
+
+QPixmap belongs to the GUI thread, so the in-memory cache holds QImages and the conversion
+happens where the painting does.
 """
 
 from __future__ import annotations
 
+import atexit
+import hashlib
+import io
+import os
 import threading
-from collections import deque
 from pathlib import Path
+
+# Qt is imported where it is used and not before: a worker process imports this module to
+# get `_read_one`, and a worker has no use for Qt's GUI library at all.
 
 #: What a camera writes. Anything else Qt opens itself and never reaches this module.
 RAW_SUFFIXES = (".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".sr2", ".srf",
                 ".raf", ".rw2", ".orf", ".pef", ".dng", ".raw", ".rwl")
 
 SIZE = 420                                # plenty for a frame on a card
+_WORKERS = 4
+_POLL_MS = 60
+_CACHE_MAX = 512
 
 _IMAGES: dict[tuple, object] = {}          # a QImage, or False for "there is none"
 _PIXMAPS: dict[tuple, object] = {}
-_CACHE_MAX = 512
+
+
+_SIGNALS = None
+
+
+def loader():
+    """Something whose `ready` a widget can connect to and repaint on.
+
+    Emitted once for a batch of previews, never once a picture.
+    """
+    global _SIGNALS
+    if _SIGNALS is None:
+        from PySide6.QtCore import QObject, Signal
+
+        class _Ready(QObject):
+            ready = Signal()
+
+        _SIGNALS = _Ready()
+    return _SIGNALS
 
 
 def is_raw(path) -> bool:
@@ -42,7 +79,7 @@ def is_raw(path) -> bool:
     return Path(str(path)).suffix.lower() in RAW_SUFFIXES
 
 
-def _key(path, size: int) -> tuple | None:
+def _key(path, size: int = SIZE) -> tuple | None:
     path = Path(str(path))
     try:
         return (str(path), path.stat().st_mtime_ns, int(size))
@@ -50,26 +87,8 @@ def _key(path, size: int) -> tuple | None:
         return None
 
 
-def image(path, size: int = SIZE):
-    """The frame's own preview as a QImage, reading the file if it is not cached.
-
-    Safe to call off the GUI thread, which is the point: this is the slow half.
-    """
-    key = _key(path, size)
-    if key is None:
-        return None
-    if key in _IMAGES:
-        return _IMAGES[key] or None
-    found = _extract(Path(str(path)), size)
-    if len(_IMAGES) >= _CACHE_MAX:
-        _IMAGES.clear()
-        _PIXMAPS.clear()
-    _IMAGES[key] = found if found is not None else False
-    return found
-
-
 def thumb(path, size: int = SIZE):
-    """A QPixmap for what is already cached, or None -- it never reads the file itself."""
+    """A QPixmap for what is already cached, or None -- it never reads anything itself."""
     from PySide6.QtGui import QPixmap
 
     key = _key(path, size)
@@ -78,7 +97,7 @@ def thumb(path, size: int = SIZE):
     if key in _PIXMAPS:
         return _PIXMAPS[key] or None
     found = _IMAGES.get(key)
-    if not found:                              # never asked for, or nothing in the file
+    if not found:
         return None
     pixmap = QPixmap.fromImage(found)
     pixmap = None if pixmap.isNull() else pixmap
@@ -86,138 +105,258 @@ def thumb(path, size: int = SIZE):
     return pixmap
 
 
-class _Loader:
-    """One background thread, reading previews in the order they are asked for.
+def image(path, size: int = SIZE):
+    """The frame's own preview as a QImage, reading it here and now.
 
-    A plain object rather than a QThread of its own: it owns one, and `ready` is emitted
-    from it so a widget can repaint without knowing anything about threads.
+    For a caller that is not the window -- a check, or something with no event loop. The
+    window uses `warm()` and never waits.
     """
-
-    def __init__(self):
-        from PySide6.QtCore import QObject, QThread, Signal
-
-        self._lock = threading.Lock()
-        self._queue: deque[str] = deque()
-        self._asked: set[str] = set()
-        self._thread: QThread | None = None
-        self._stop = False
-
-        outer = self
-
-        class _Signal(QObject):
-            ready = Signal()
-
-        class _Thread(QThread):
-            def run(self):
-                while not outer._stop:
-                    with outer._lock:
-                        if not outer._queue:
-                            return
-                        path = outer._queue.popleft()
-                    if image(path) is not None:
-                        self.ready.emit()
-                    # forgotten only once it has been read, so that `pending()` is
-                    # true for as long as there is really something on the way
-                    with outer._lock:
-                        outer._asked.discard(path)
-
-        self.signals = _Signal()
-        self.ready = self.signals.ready
-        self._thread_class = _Thread
-
-    def ask(self, paths) -> None:
-        """Queue paths to read. Called from the GUI thread, and cheap."""
-        wanted = []
-        with self._lock:
-            for path in paths:
-                text = str(path)
-                if not is_raw(text) or _key(text, SIZE) in _IMAGES or text in self._asked:
-                    continue
-                self._asked.add(text)
-                wanted.append(text)
-            self._queue.extend(wanted)
-        if wanted:
-            self._start()
-
-    def _start(self) -> None:
-        if self._thread is not None:
-            if self._thread.isRunning():
-                return
-            self._thread.wait(2000)
-        self._thread = self._thread_class()
-        self._thread.ready = self.ready
-        self._thread.start()
-
-    def pending(self) -> bool:
-        with self._lock:
-            return bool(self._queue) or bool(self._asked)
-
-    def stop(self) -> None:
-        self._stop = True
-        with self._lock:
-            self._queue.clear()
-        if self._thread is not None:
-            self._thread.wait(2000)
-
-
-_LOADER: _Loader | None = None
-
-
-def loader() -> _Loader:
-    global _LOADER
-    if _LOADER is None:
-        _LOADER = _Loader()
-    return _LOADER
+    key = _key(path, size)
+    if key is None:
+        return None
+    if key in _IMAGES:
+        return _IMAGES[key] or None
+    found = _from_disk(key)
+    if found is None:
+        data = _read_one(str(path), int(size))
+        found = _decode(data)
+        if data is not None:
+            _to_disk(key, data)
+    _remember(key, found)
+    return found
 
 
 def warm(paths) -> None:
-    """Ask for these to be read in the background. Nothing happens on this thread."""
-    loader().ask([p for p in (paths or []) if p])
+    """Ask for these to be read in the background. Returns at once."""
+    _reader().ask([p for p in (paths or []) if p and is_raw(p)])
 
 
 def pending() -> bool:
     """True while there are previews still being read, for a caller that must wait."""
-    return _LOADER is not None and _LOADER.pending()
+    return _READER is not None and _READER.pending()
 
 
-def _extract(path: Path, size: int):
-    """The camera's own JPEG, out of the RAW, with nothing developed, scaled down."""
-    from PySide6.QtGui import QImage
+def stop() -> None:
+    """Stop the reading: the pool goes, the pictures already read stay cached."""
+    if _READER is not None:
+        _READER.stop()
 
+
+def _remember(key: tuple, found) -> None:
+    if len(_IMAGES) >= _CACHE_MAX:
+        _IMAGES.clear()
+        _PIXMAPS.clear()
+    _IMAGES[key] = found if found is not None else False
+
+
+# --- the pictures themselves, in another process --------------------------------------
+
+
+def _read_one(path: str, size: int) -> bytes | None:
+    """One frame's preview, as PNG bytes. Runs in a worker: nothing of the app is needed."""
     try:
         import rawpy
-    except Exception:                    # noqa: BLE001 -- no reader, no previews
+    except Exception:                      # noqa: BLE001 -- no reader, no previews
         return None
     try:
-        with rawpy.imread(str(path)) as raw:
+        with rawpy.imread(path) as raw:
             found = raw.extract_thumb()
-    except Exception:                    # noqa: BLE001 -- unreadable: a frame with none
+    except Exception:                      # noqa: BLE001 -- unreadable: a frame with none
         return None
 
     try:
+        from PIL import Image
+
         if found.format == rawpy.ThumbFormat.JPEG:
-            picture = QImage()
-            picture.loadFromData(bytes(found.data))
-            return _scaled(picture, size)
-        if found.format == rawpy.ThumbFormat.BITMAP:
-            import numpy as np
-
-            a = np.ascontiguousarray(np.asarray(found.data)[:, :, :3])
-            h, w = a.shape[:2]
-            return _scaled(QImage(a.data, w, h, 3 * w,
-                                  QImage.Format.Format_RGB888).copy(), size)
-    except Exception:                    # noqa: BLE001
+            picture = Image.open(io.BytesIO(bytes(found.data)))
+        elif found.format == rawpy.ThumbFormat.BITMAP:
+            picture = Image.fromarray(found.data)
+        else:
+            return None
+        picture = picture.convert("RGB")
+        picture.thumbnail((size, size), Image.LANCZOS)
+        out = io.BytesIO()
+        picture.save(out, "PNG")
+        return out.getvalue()
+    except Exception:                      # noqa: BLE001
         return None
-    return None
 
 
-def _scaled(picture, size: int):
-    """Down to the size a frame is drawn at, here, so the GUI thread does not."""
-    from PySide6.QtCore import Qt
+def _decode(data) -> object:
+    from PySide6.QtGui import QImage
 
-    if picture.isNull():
+    if not data:
         return None
-    if picture.width() <= size and picture.height() <= size:
-        return picture
-    return picture.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation)
+    picture = QImage()
+    picture.loadFromData(bytes(data))
+    return None if picture.isNull() else picture
+
+
+# --- the cache beside the app's own data ----------------------------------------------
+
+
+def _cache_dir() -> Path | None:
+    base = (os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME")
+            or os.path.join(Path.home(), ".cache"))
+    path = Path(base) / "filmlab" / "previews"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return path
+
+
+def _cache_file(key: tuple) -> Path | None:
+    folder = _cache_dir()
+    if folder is None:
+        return None
+    digest = hashlib.sha1(repr(key).encode("utf-8", "replace")).hexdigest()
+    return folder / (digest + ".png")
+
+
+def _from_disk(key: tuple):
+    where = _cache_file(key)
+    if where is None:
+        return None
+    try:
+        return _decode(where.read_bytes())
+    except OSError:
+        return None
+
+
+def _to_disk(key: tuple, data) -> None:
+    where = _cache_file(key)
+    if where is None or not data:
+        return
+    try:
+        where.write_bytes(bytes(data))
+    except OSError:
+        pass
+
+
+# --- the reader ------------------------------------------------------------------------
+
+
+class _Reader:
+    """Reads previews in other processes and hands the pictures back to this one."""
+
+    def __init__(self):
+        from PySide6.QtCore import QTimer
+
+        self._pool = None
+        self._unavailable = False
+        self._in_flight: dict = {}
+        self._asked: set = set()
+        self._timer = QTimer()
+        self._timer.setInterval(_POLL_MS)
+        self._timer.timeout.connect(self._collect)
+
+    def ask(self, paths) -> None:
+        wanted: list[tuple] = []
+        landed = False
+        for path in paths:
+            key = _key(path)
+            if key is None or key in _IMAGES or key in self._asked:
+                continue
+            found = _from_disk(key)
+            if found is not None:              # shown at once, from a previous visit
+                _remember(key, found)
+                landed = True
+                continue
+            wanted.append((key, str(path)))
+        if landed:
+            loader().ready.emit()
+        if not wanted:
+            return
+        pool = self._pool_or_none()
+        if pool is None:
+            return
+        for key, text in wanted:
+            self._asked.add(key)
+            self._in_flight[pool.submit(_read_one, text, SIZE)] = key
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def _collect(self) -> None:
+        landed = 0
+        for future, key in list(self._in_flight.items()):
+            if not future.done():
+                continue
+            del self._in_flight[future]
+            self._asked.discard(key)
+            try:
+                data = future.result()
+            except Exception:                  # noqa: BLE001 -- a worker that died
+                data = None
+            found = _decode(data)
+            if found is not None:
+                _to_disk(key, data)
+                landed += 1
+            _remember(key, found)              # a failure is remembered as one
+        if landed:
+            loader().ready.emit()              # once a poll, not once a picture
+        if not self._in_flight and not self._asked:
+            self._timer.stop()
+            self._close_pool()
+
+    def pending(self) -> bool:
+        return bool(self._in_flight) or bool(self._asked)
+
+    def stop(self) -> None:
+        self._close_pool()
+        self._in_flight.clear()
+        self._asked.clear()
+        self._timer.stop()
+
+    def _close_pool(self) -> None:
+        """Let the workers go as soon as there is nothing for them to do.
+
+        Left standing they were still there at finalisation, and the interpreter came
+        apart with them: `bool_dealloc: deallocating True or False`, at garbage
+        collection, after the run had already printed its numbers. The develop never sees
+        this because its pool lives inside a `with` and is long gone before the app is.
+        """
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None
+
+    def _pool_or_none(self):
+        """The worker pool, or None if this machine will not have one."""
+        if self._unavailable:
+            return None
+        if self._pool is not None:
+            return self._pool
+        try:
+            import multiprocessing as mp
+
+            from concurrent.futures import ProcessPoolExecutor
+
+            try:
+                mp.set_start_method("spawn", force=True)
+            except RuntimeError:               # already set, which is what we want
+                pass
+            self._pool = ProcessPoolExecutor(
+                max_workers=max(1, min(_WORKERS, os.cpu_count() or 2)))
+        except Exception:                      # noqa: BLE001 -- no pool, no previews
+            self._unavailable = True
+            return None
+        return self._pool
+
+
+_READER: _Reader | None = None
+
+
+def _reader() -> _Reader:
+    """The reader, made on first use.
+
+    Its timer has to belong to the thread that will run it, which is the window's, and
+    that thread does not exist at the moment this module is imported.
+    """
+    global _READER
+    if _READER is None:
+        _READER = _Reader()
+        # shut the reading down while the interpreter is still in one piece: left to
+        # itself the pool is torn down while finalisation is already under way, which
+        # has produced a refcount crash in the C extensions
+        atexit.register(_READER.stop)
+    return _READER

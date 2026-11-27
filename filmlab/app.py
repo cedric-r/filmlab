@@ -245,8 +245,24 @@ def main(argv=None) -> int:
             win.header.set_state("")
         win.show()
         app.processEvents()
+        # A frame's own preview is read in the background, so a shot taken at this
+        # instant would show empty frames. Wait for them, but never for long: this is
+        # also what proves a built app on another machine reads its own previews.
+        import time as _time
+
+        from . import preview as _preview
+
+        began = _time.monotonic()
+        while _preview.pending() and _time.monotonic() - began < 30:
+            app.processEvents()
+            _time.sleep(0.02)
+        app.processEvents()
         win.grab().save(args.shot)
         return 0
 
     win.show()
-    return app.exec()
+    code = app.exec()
+    from . import preview as _preview
+
+    _preview.stop()                  # before the interpreter starts coming apart
+    return code
