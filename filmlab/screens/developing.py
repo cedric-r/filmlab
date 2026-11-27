@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
                            QRadialGradient)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -90,6 +90,7 @@ class DryingLine(QWidget):
     def __init__(self, count: int = 3, parent=None):
         super().__init__(parent)
         self.count = max(1, count)
+        self._pics: dict = {}          # frame number, less one, to its print
         self.setFixedHeight(120)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
@@ -128,6 +129,33 @@ class DryingLine(QWidget):
         p.setBrush(QColor(theme.HAIRLINE_STRONG))
         p.drawRoundedRect(QRectF(x - 2.5, y - 4, 5, 6), 1.5, 1.5)
 
+    def set_picture(self, frame_no: int, where) -> None:
+        """A developed frame, to hang on the line in its own place.
+
+        Three strips of four, so frame 1 is the first frame of the first strip. Read
+        scaled: a Full size print is 21 megapixels and decoding one whole to draw it
+        sixty pixels wide would stall the window.
+        """
+        slot = int(frame_no) - 1
+        if slot < 0 or slot >= self.count * 4 or slot in self._pics:
+            return                          # the line holds twelve; the rest is not read
+        reader = QImageReader(str(where))
+        reader.setAutoTransform(True)
+        size = reader.size()
+        if size.isValid():
+            size.scale(160, 110, Qt.AspectRatioMode.KeepAspectRatio)
+            reader.setScaledSize(size)
+        picture = QPixmap.fromImage(reader.read())
+        if picture.isNull():
+            return
+        self._pics[slot] = picture
+        self.update()
+
+    def clear(self) -> None:
+        """Another roll: nothing is dry yet."""
+        self._pics.clear()
+        self.update()
+
     def _strip(self, p: QPainter, x: float, y: float, w: float, h: float, seed: int):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.SURFACE))
@@ -151,6 +179,15 @@ class DryingLine(QWidget):
             bloom.setColorAt(1.0, _rgba(theme.SAFELIGHT_BRIGHT, 0))
             p.setBrush(bloom)
             p.drawRect(r)
+
+            # and once that frame has been developed, it hangs here, drying
+            picture = self._pics.get(seed * frames + i)
+            if picture is not None:
+                scale = min(r.width() / picture.width(), r.height() / picture.height())
+                dw, dh = picture.width() * scale, picture.height() * scale
+                p.drawPixmap(QRectF(r.left() + (r.width() - dw) / 2.0,
+                                    r.top() + (r.height() - dh) / 2.0, dw, dh),
+                             picture, QRectF(picture.rect()))
 
         # the perforations
         p.setPen(Qt.PenStyle.NoPen)
@@ -239,9 +276,9 @@ class Tray(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(_rgba(theme.SAFELIGHT_DEEP, 214))
         p.drawRect(sub)
+        # no rule across it: this is the surface of the developer, not a line drawn on
+        # the photograph. The dimmed bath below and the gleam above are what say so.
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor(theme.SAFELIGHT_BRIGHT), 2))
-        p.drawLine(QPointF(print_rect.left(), meniscus), QPointF(print_rect.right(), meniscus))
         # a thin gleam just above the line, as the liquid catches the light
         gleam = QLinearGradient(QPointF(0, meniscus - 12), QPointF(0, meniscus))
         gleam.setColorAt(0.0, _rgba(theme.SAFELIGHT_BRIGHT, 0))
@@ -761,9 +798,14 @@ class DevelopingScreen(QWidget):
             self._frame_no = state["frame_no"]
         if "elapsed" in state:
             self._elapsed = state["elapsed"]
+        if "roll_index" in state and state["roll_index"] != getattr(self, "_drying_roll", None):
+            self._drying_roll = state["roll_index"]
+            self.drying.clear()                  # another roll on the line, nothing dry
         if state.get("picture"):
             self.tray.set_photo(QPixmap(str(state["picture"])),
                                 state.get("frame_no", 0), self._total)
+            # and it hangs on the line, drying, as it comes out of the developer
+            self.drying.set_picture(int(state.get("frame_no", 0)), state["picture"])
         if "left" in state:
             self._left = state["left"]
         if state.get("finished"):
