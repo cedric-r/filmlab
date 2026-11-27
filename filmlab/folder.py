@@ -92,9 +92,10 @@ def _watch_our_parent(mine: int, every: float = 5.0) -> None:
     threading.Thread(target=watch, name="filmlab-parent-watch", daemon=True).start()
 
 
-def _worker_init(tables, parent=None) -> None:
+def _worker_init(tables, parent=None, ev: float = 0.0) -> None:
     _WORKER["stocks"] = {s.key: s for s in load_stocks()}
     _WORKER["shipment"] = Shipment(tables) if tables else None
+    _WORKER["ev"] = float(ev)
     if parent:
         _watch_our_parent(int(parent))
 
@@ -110,7 +111,8 @@ def _worker_one(task) -> Path:
     shipment = _WORKER["shipment"]
     table = shipment.of(look) if shipment is not None else None
     frame = Frame(raw)
-    Develop(frame, look, table, scan_key=scan_key).save_jpeg(out, size_of(size_name), quality)
+    Develop(frame, look, table, scan_key=scan_key,
+            ev=_WORKER.get("ev", 0.0)).save_jpeg(out, size_of(size_name), quality)
     return out
 
 
@@ -223,7 +225,7 @@ def contact_sheet(paths: list[Path], roll: Roll, film_name: str, out: Path,
 def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, tables=None,
                  scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
                  on_frame=None, overwrite: bool = False, jobs: int | None = None,
-                 stop=None) -> list[Path]:
+                 stop=None, ev: float = 0.0) -> list[Path]:
     """Every frame the record names, into `into`, named as the record numbers it.
 
     Frames do not depend on each other, so with `jobs` above one they go round a
@@ -273,7 +275,7 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
         print(f"    {len(todo)} frame(s), {jobs} at a time")
         seen = 0
         with ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
-                                 initargs=(tables, os.getpid())) as pool:
+                                 initargs=(tables, os.getpid(), ev)) as pool:
             queue = list(todo)
             running: dict = {}
 
@@ -311,7 +313,7 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
                 print(f"    stopped: {len(todo) - i + 1} frame(s) not started")
                 break
             frame = Frame(raw)
-            rgb = Develop(frame, look, table, scan_key=scan_key).picture(size)
+            rgb = Develop(frame, look, table, scan_key=scan_key, ev=ev).picture(size)
             Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=quality, subsampling=2)
             print(f"    {out.name}  [{i}/{len(todo)}]")
             if on_frame:
@@ -322,7 +324,7 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
 def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL,
                 tables=None, scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
                 on_frame=None, overwrite: bool = False,
-                jobs: int | None = None, stop=None) -> list[Path]:
+                jobs: int | None = None, stop=None, ev: float = 0.0) -> list[Path]:
     """One roll's record into a folder of its own, with the record and the sheet.
 
     `develop_roll` writes the pictures and nothing else. A folder of prints only
@@ -338,7 +340,7 @@ def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL
     try:
         paths = develop_roll(roll, look, Path(folder), into, size=size, tables=tables,
                              scan_key=scan_key, quality=quality, jobs=jobs,
-                             on_frame=on_frame, overwrite=overwrite, stop=stop)
+                             on_frame=on_frame, overwrite=overwrite, stop=stop, ev=ev)
     finally:
         # Read the folder rather than the return value, and do it whatever happened:
         # a run cut short still leaves prints, and a folder of prints that nothing

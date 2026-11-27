@@ -302,7 +302,7 @@ class Develop:
     """
 
     def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
-                 scan_key: float = SCAN_KEY):
+                 scan_key: float = SCAN_KEY, ev: float = 0.0):
         self.frame = frame
         self.look = look
         self.table = table if table is not None else Table.mixed(look)
@@ -317,8 +317,13 @@ class Develop:
         # a plain float, never a np.float32: at the default this has to give the
         # same byte as `0.11` did before the parameter existed
         self.scan_key = float(scan_key)
+        # the photographer's judgement, in stops, on top of the film's own offset and
+        # the scanner's: +0.5 is half a stop brighter. Adding zero is exact, so this
+        # changes nothing at the default and every byte-exact check is untouched.
+        self.ev = float(ev)
         self.key, self.ev_scanner = frame.scanner(self.sums_screen, self.scan_key)
-        k = np.float32(np.exp2(np.float32(self.ev_scanner) + np.float32(look.ev)))
+        k = np.float32(np.exp2(np.float32(self.ev_scanner) + np.float32(look.ev)
+                               + np.float32(self.ev)))
         self.mul = int(k * np.float32(4096) + np.float32(0.5))
         self.thr = int(np.float32(look.hal_thr) * np.float32(4096))
         self.hal = [int(np.float32(look.halation) * np.float32(look.hal_tint[c]) * np.float32(256))

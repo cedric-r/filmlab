@@ -530,6 +530,11 @@ class DevelopPanel(QWidget):
             "size": size_of("full" if self._size_key() == "full" else "large"),
             "quality": int(self.quality.value()),
             "key": "darkrooms",
+            # the photographer's judgement, in stops, which the engine adds to the
+            # film's own offset and the scanner's
+            # by position: the ladder is STOPS, and its items carry the words a
+            # photographer reads ("as the camera judged") rather than a number
+            "ev": float(STOPS[self.exposure.currentIndex()]),
             "tables": Path(self.tables) if self.tables else None,
             "films": {roll_id(row.roll): row.film_key() for row in self._rows} or None,
         }
