@@ -1,13 +1,9 @@
 # Running filmlab on Windows
 
-There is no `.exe` yet: PyInstaller builds for the platform it runs on, and this machine
-is Linux, so a Windows executable needs a Windows box or a CI runner. The last section
-says how, and either is quick.
+The wheel is the application: the same code the command line and the window use
+everywhere else. There is also a built, tested Windows executable — see the last section.
 
-What there is, is a wheel: the whole application, the same one the command line and the
-window use everywhere else.
-
-## Install
+## Install from the wheel
 
 Install Python 3.11 or newer from python.org (the Microsoft Store build works too), then
 in the folder you saved the wheel in:
@@ -41,21 +37,40 @@ lands where SAVE IN points, and Lights on shows the contact sheet of what it mad
 - **Full size** is 1:1 with the sensor, and is what the reference prints are matched to.
   It is about 19 seconds and 2.5 GB of memory a frame, so filmlab develops four frames at
   once on a 24 GB machine and eight below Full.
-- **The 68 tables the card ships are inside the wheel**, so a folder with no card of its
+- **The 68 tables the card ships are inside the package**, so a folder with no card of its
   own still develops in the colour the camera and Darkrooms use, rather than a colour
   mixed from the film's look. A card's own `ML/DARKROOM` is preferred when it is there.
 - Nothing is sent anywhere and no account is needed.
 
-## A Windows executable
+## The Windows executable
 
-Two routes, both small:
+Built and checked on an office PC: Windows 10, Python 3.10.6, x64. The result is
+`dist\filmlab\`, about 200 MB, with `filmlab.exe` in it — no Python needed on the machine
+that runs it.
 
-- **On a Windows machine**:
-  `py -3.11 -m pip install pyinstaller filmlab-0.0.1-py3-none-any.whl` then
-  `py -3.11 -m PyInstaller --windowed --name filmlab --collect-all filmlab -m filmlab`.
-  `--collect-all` is what carries the fonts and the 68 tables into the bundle; without it
-  the app starts and then cannot find its own films.
-- **GitHub Actions**: a `windows-latest` job that installs the wheel, runs the same
-  PyInstaller line and uploads the result as an artifact, so every push produces one.
+    py -3.10 -m venv C:\path\to\build\venv
+    C:\path\to\build\venv\Scripts\python -m pip install pyinstaller filmlab-0.0.1-py3-none-any.whl
+    C:\path\to\build\venv\Scripts\python -m PyInstaller --noconfirm --windowed ^
+        --name filmlab --collect-all filmlab packaging\run_filmlab.py
 
-Say the word and either can be set up.
+`packaging\run_filmlab.py` is the one line `filmlab`'s own console script runs, because
+PyInstaller freezes a script rather than a module. `--collect-all filmlab` is the flag
+that matters: without it the app starts and then cannot find its fonts or its 68 film
+tables.
+
+PyInstaller builds for the platform it runs on, so this wants a Windows machine or a
+`windows-latest` CI job. Two things that cost time getting there, both worth knowing:
+
+- **A `--windowed` build has no stdout.** A failure becomes a fatal dialog, and with
+  nobody there to dismiss it the process simply waits — it looks exactly like a hang, with
+  no error to read. Build once with `--console` if you need to see a crash.
+- **In `cmd.exe`, `set VAR=value && cmd` puts the space into the value.** Qt was handed
+  `"offscreen "` and refused to start. Quote the assignment:
+  `set "QT_QPA_PLATFORM=offscreen" && …`.
+
+What was checked on the build: `--films` lists 68 films; `--demo --shot --screen rolls`
+writes a PNG, so the interface, the fonts and the assets are in the bundle; and
+`--develop IMG_7794.CR2 --film cinestill800t --print small --out one.jpg` writes a JPEG
+whose SHA256 is `471ab41ea7edd4c77749f2ef006b5a489781e1bb74edee6f7d0931335a8b8d3d` —
+**byte for byte the same as a Linux machine makes** of the same frame with the same
+tables, on a rawpy one version older.
