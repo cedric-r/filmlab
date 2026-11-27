@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QVBoxLayout, QWidget)
 
 from . import theme
-from .library import elapsed as printed_seconds, scan
+from .library import elapsed as printed_seconds, read_prints, scan
 from .model import Roll, Source
 from .screens.connect import ConnectScreen
 from .screens.develop_panel import DevelopPanel
@@ -184,6 +184,9 @@ class MainWindow(QMainWindow):
         if not settings.get("out") and self.source is not None:
             settings["out"] = self.source.dest          # where the prints are to go
         self._developed = list(rolls)          # what lights on is about afterwards
+        # remembered, because the run writes there and the screens read the folder that
+        # was opened: prints written anywhere else were invisible to both
+        self._out = str(settings.get("out") or "")
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
         self.developing.start(rolls, settings)
         self.go("developing")
@@ -213,8 +216,29 @@ class MainWindow(QMainWindow):
         by_name = {r.folder: r for r in rolls}
         developed = [by_name[r.folder] for r in getattr(self, "_developed", [])
                      if r.folder in by_name]
+        prints = self._prints_from_run(prints)
         self.rolls.show_rolls(source, rolls, prints)
         self.lights.show_lights(developed, prints, printed_seconds(prints))
+
+    def _prints_from_run(self, prints: dict) -> dict:
+        """Add the prints this session's run wrote, read from where it wrote them.
+
+        The output folder is the panel's to say, and it need not be inside the folder
+        that was opened -- his prints went to `Downloads` while the card was open. Only
+        the folders this run wrote are read, so nothing else comes with them.
+        """
+        where = getattr(self, "_out", "")
+        if not where:
+            return prints
+        out = dict(prints)
+        for roll in getattr(self, "_developed", []):
+            folder = Path(where) / roll.folder
+            try:
+                for name, entry in read_prints(folder).items():
+                    out.setdefault(name, entry)
+            except OSError:
+                continue
+        return out
 
     # -- routing ----------------------------------------------------------
 

@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
                            QRadialGradient)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -172,6 +173,15 @@ class Tray(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self._emerged = 0.62          # how much of the print is up, from the top
+        self._print = None            # the print a frame has made, if one has
+        self._frame = 0
+        self._of = 0
+
+    def set_photo(self, pixmap=None, frame: int = 0, of: int = 0) -> None:
+        """The print a frame has made: the tray shows it as it lands."""
+        self._print = pixmap if (pixmap is not None and not pixmap.isNull()) else None
+        self._frame, self._of = int(frame), int(of)
+        self.update()
 
     def paintEvent(self, _event):  # noqa: N802
         p = QPainter(self)
@@ -209,7 +219,18 @@ class Tray(QWidget):
         ph = pw / 1.5
         print_rect = QRectF(0, 0, pw, ph)
         print_rect.moveCenter(bath.center())
-        self._photo(p, print_rect)
+        if self._print is not None:
+            # the frame the run has just written, whole, inside the print's own shape:
+            # the prints come up out of the developer as the roll goes on
+            pm = self._print
+            scale = min(print_rect.width() / pm.width(),
+                        print_rect.height() / pm.height())
+            w, h = pm.width() * scale, pm.height() * scale
+            p.drawPixmap(QRectF(print_rect.left() + (print_rect.width() - w) / 2.0,
+                                print_rect.top() + (print_rect.height() - h) / 2.0,
+                                w, h), pm, QRectF(pm.rect()))
+        else:
+            self._photo(p, print_rect)
 
         # the developer line, where the print is still going under
         meniscus = print_rect.top() + print_rect.height() * self._emerged
@@ -411,7 +432,9 @@ class _Developer(QThread):
                 def on_frame(_roll, _exposure, _path, n, _of, _cached, base=done, at=began):
                     if self._stop:
                         raise _Stopped
-                    self._emit(base + n, n, total, at)
+                    # the worker writes the print itself, so by the time it is reported
+                    # the picture exists and the tray can show it
+                    self._emit(base + n, n, total, at, _path)
 
                 develop_one(raw_roll, look, raws, out=out_parent, size=size,
                             tables=tables, scan_key=scan_key, quality=quality,
@@ -431,13 +454,17 @@ class _Developer(QThread):
 
         self.progress.emit({"elapsed": int(time.monotonic() - began), "finished": True})
 
-    def _emit(self, developed: int, frame_no: int, total: int, began: float):
+    def _emit(self, developed: int, frame_no: int, total: int, began: float,
+              picture=None):
         elapsed = int(time.monotonic() - began)
         per_frame = elapsed / developed if developed else 0.0
         left = int(per_frame * max(total - developed, 0))
         stage = min(len(STEPS) - 1, int(developed / total * len(STEPS))) if total else 0
-        self.progress.emit({"developed": developed, "frame_no": frame_no,
-                            "elapsed": elapsed, "left": left, "step": stage})
+        state = {"developed": developed, "frame_no": frame_no,
+                 "elapsed": elapsed, "left": left, "step": stage}
+        if picture is not None:
+            state["picture"] = str(picture)
+        self.progress.emit(state)
 
     @staticmethod
     def _look(roll, overrides: dict):
@@ -734,6 +761,9 @@ class DevelopingScreen(QWidget):
             self._frame_no = state["frame_no"]
         if "elapsed" in state:
             self._elapsed = state["elapsed"]
+        if state.get("picture"):
+            self.tray.set_photo(QPixmap(str(state["picture"])),
+                                state.get("frame_no", 0), self._total)
         if "left" in state:
             self._left = state["left"]
         if state.get("finished"):

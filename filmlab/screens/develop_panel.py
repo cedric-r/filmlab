@@ -352,6 +352,9 @@ class DevelopPanel(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        # a card that is a little too wide should squeeze, not grow a bar across the
+        # bottom of the panel
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidget(body)
         # the card is the surface: nothing inside it may paint a ground of its own
         self.scroll.viewport().setStyleSheet("background: transparent;")
@@ -523,8 +526,7 @@ class DevelopPanel(QWidget):
         self.rolls = list(rolls)
         self.dest = str(dest or "")
         self._fill_rows()
-        self.save_path.setText(self.dest or DEST_NONE)
-        self.free.setText(free_space(self.dest))
+        self._show_dest()
         self.count.setText(f"{sum(r.frames for r in self.rolls)} pictures to develop")
         self.start.setEnabled(bool(self.rolls))
         self._refresh_speed()
@@ -633,8 +635,19 @@ class DevelopPanel(QWidget):
         chosen = QFileDialog.getExistingDirectory(self, "Save the pictures in", self.dest)
         if chosen:
             self.dest = chosen
-            self.save_path.setText(chosen)
-            self.free.setText(free_space(chosen))
+            self._show_dest()
+
+    def _show_dest(self) -> None:
+        """The folder the prints will go in, elided rather than widening the card.
+
+        It is the whole path that is kept -- this is only what is written on the card --
+        so a long path cannot push the panel into a horizontal scrollbar.
+        """
+        where = self.dest or DEST_NONE
+        metrics = self.save_path.fontMetrics()
+        self.save_path.setText(metrics.elidedText(where, Qt.TextElideMode.ElideMiddle, 216))
+        self.save_path.setToolTip(where)
+        self.free.setText(free_space(self.dest))
 
     def _start(self) -> None:
         if not self.rolls:
