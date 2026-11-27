@@ -32,6 +32,11 @@ In the window, the Develop panel is what starts a run: tick the rolls, choose an
 that differs from the record, choose a size, and press Start developing. What it prints
 lands where SAVE IN points, and Lights on shows the contact sheet of what it made.
 
+**A folder or a photograph can be handed to it as an argument.** `--source FOLDER` and a
+bare `FOLDER` do the same thing; a bare *file* opens the folder that file is in, so
+dropping a photograph on the executable opens its roll. That is how the Windows build is
+meant to be started, and the reason it accepts one.
+
 ## What to expect
 
 - **Full size** is 1:1 with the sensor, and is what the reference prints are matched to.
@@ -61,16 +66,40 @@ tables.
 PyInstaller builds for the platform it runs on, so this wants a Windows machine or a
 `windows-latest` CI job. Two things that cost time getting there, both worth knowing:
 
-- **A `--windowed` build has no stdout.** A failure becomes a fatal dialog, and with
-  nobody there to dismiss it the process simply waits — it looks exactly like a hang, with
-  no error to read. Build once with `--console` if you need to see a crash.
+- **A `--windowed` build has no stdout.** There is no console, so `sys.stdout` and
+  `sys.stderr` are `None` and the first thing that tries to print — argparse's usage, a
+  traceback — raises `'NoneType' object has no attribute 'write'` instead, which buries
+  the real complaint under a dialog about writing to nothing. filmlab now points both at
+  `%TEMP%\filmlab.log` when there is no console, writes the arguments it was given on the
+  first line, and puts any traceback out of the window there too. **That file is the first
+  place to look when the exe misbehaves**, and the failure it was built for is that the
+  exe had been *handed an argument it did not know* — a dropped folder or photograph —
+  and died describing its inability to complain about it.
 - **In `cmd.exe`, `set VAR=value && cmd` puts the space into the value.** Qt was handed
   `"offscreen "` and refused to start. Quote the assignment:
   `set "QT_QPA_PLATFORM=offscreen" && …`.
+
+### Where the built one lives
+
+On the office PC, `C:\Software\filmlab-build\`:
+
+    dist\filmlab\filmlab.exe           about 200 MB of program, nothing else needed
+    test\                             one frame and its roll record, as a card has them
+    venv\, build\, filmlab.spec, run_filmlab.py
+                                       the build, so it can be rebuilt there in place
+    READ-ME.txt                        the same, written for whoever opens the folder
+
+The venv was copied rather than made afresh, which works because it is only ever entered
+through `venv\Scripts\python.exe -m …`; the `pip.exe`/`pyinstaller.exe` shims next to it
+still hold the old absolute path and are not used.
 
 What was checked on the build: `--films` lists 68 films; `--demo --shot --screen rolls`
 writes a PNG, so the interface, the fonts and the assets are in the bundle; and
 `--develop IMG_7794.CR2 --film cinestill800t --print small --out one.jpg` writes a JPEG
 whose SHA256 is `471ab41ea7edd4c77749f2ef006b5a489781e1bb74edee6f7d0931335a8b8d3d` —
 **byte for byte the same as a Linux machine makes** of the same frame with the same
-tables, on a rawpy one version older.
+tables, on a rawpy one version older. Re-checked from `C:\Software\filmlab-build\`, same
+hash. A *screen* is not held to that standard and should not be: a render is Qt's
+rasteriser and the platform's font stack, so the same folder comes back the same size and
+the same picture but not the same bytes. Only the print can be exact, because only the
+print is arithmetic.
