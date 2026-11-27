@@ -208,6 +208,7 @@ class RollsScreen(QWidget):
         super().__init__(parent)
         self.rolls: list[Roll] = []
         self.prints: dict = {}
+        self._tab = "to"        # the tabs start on what is still to develop
         self.source = Source("—", "")
 
         root = QHBoxLayout(self)
@@ -325,6 +326,7 @@ class RollsScreen(QWidget):
             self._cards.append(card)
         self.rail.show_source(source, rolls)
         self._refresh_bar()
+        self._apply_tab()
 
     def pictures_for(self, roll: Roll) -> list:
         """One entry a frame: this roll's own prints, where it has them."""
@@ -354,11 +356,21 @@ class RollsScreen(QWidget):
         self._refresh_bar()
 
     def _select_tab(self, key: str):
+        self._tab = key
         for k, b in self._tabs.items():
             b.setChecked(k == key)
             b.setProperty("active", "true" if k == key else "false")
             b.style().unpolish(b)
             b.style().polish(b)
+        self._apply_tab()
+        self._apply_tab()
+
+    def _apply_tab(self) -> None:
+        """Show only what the tab is about: what is left, or what is done."""
+        for card in getattr(self, "_cards", []):
+            done = bool(getattr(card.roll, "developed", False))
+            card.setVisible(self._tab == "all"
+                            or (done if self._tab == "done" else not done))
 
     def _refresh_bar(self):
         picked = self.selected()

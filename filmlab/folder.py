@@ -68,9 +68,35 @@ def worker_count(size=Size.FULL, cpus: int | None = None) -> int:
     return max(1, min(cpus, int(available_mb * 0.75 // peak)))
 
 
-def _worker_init(tables) -> None:
+def _watch_our_parent(mine: int, every: float = 5.0) -> None:
+    """Leave when the process that started us is gone.
+
+    A worker is started by a process that can die without tidying up -- killed, or
+    aborted by a library with a core dump -- and then the worker sits on its pipe
+    for ever. Nothing develops for anybody once the parent has gone, so the worker
+    checks who its parent is and leaves. On a system where an orphan is handed to
+    init, the id changes and the check still holds.
+    """
+    import threading
+    import time
+
+    def watch() -> None:
+        while True:
+            time.sleep(every)
+            try:
+                if os.getppid() != mine:
+                    os._exit(1)
+            except Exception:  # noqa: BLE001 -- a watchdog that can raise is no watchdog
+                return
+
+    threading.Thread(target=watch, name="filmlab-parent-watch", daemon=True).start()
+
+
+def _worker_init(tables, parent=None) -> None:
     _WORKER["stocks"] = {s.key: s for s in load_stocks()}
     _WORKER["shipment"] = Shipment(tables) if tables else None
+    if parent:
+        _watch_our_parent(int(parent))
 
 
 def _worker_one(task) -> Path:
@@ -247,7 +273,7 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
         print(f"    {len(todo)} frame(s), {jobs} at a time")
         seen = 0
         with ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
-                                 initargs=(tables,)) as pool:
+                                 initargs=(tables, os.getpid())) as pool:
             queue = list(todo)
             running: dict = {}
 

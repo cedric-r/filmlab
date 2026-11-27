@@ -26,7 +26,7 @@ import math
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
                            QRadialGradient)
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -464,6 +464,12 @@ class DevelopingScreen(QWidget):
         self._settings: dict = {}
         self._thread: _Developer | None = None
         self._finished = False
+        # a run's own clock, so the screen moves from the moment Start is pressed
+        # rather than from the first frame that happens to land
+        self._began = 0.0
+        self._ticker = QTimer(self)
+        self._ticker.setInterval(1000)
+        self._ticker.timeout.connect(self._tick)
         self._rolls_total = 0
         self._roll_index = 0
         self._total = 0
@@ -640,9 +646,16 @@ class DevelopingScreen(QWidget):
 
     def _set_counters(self):
         self.v_developed.setText(f"{self._developed}/{self._total}")
-        self.v_left.setText(_clock(self._left))
+        # no rate yet is not the same as no time left: until the first frame lands
+        # there is nothing honest to say about how long the rest will take
+        self.v_left.setText("—" if self._left is None else _clock(self._left))
         self.v_workers.setText(str(self._workers))
-        self.clock.set_time(self._elapsed, self._left)
+        self.clock.set_time(self._elapsed, self._left or 0)
+
+    def _tick(self) -> None:
+        """One second of the run, whatever the frames are doing."""
+        self._elapsed = max(0, int(time.monotonic() - self._began))
+        self._set_counters()
 
     def _set_place(self, roll, frame_no: int):
         frames = int(getattr(roll, "frames", 0) or 0)
@@ -661,8 +674,10 @@ class DevelopingScreen(QWidget):
         self._developed = 0
         self._frame_no = 0
         self._elapsed = 0
-        self._left = 0
+        self._left = None               # until a frame says how fast they come
         self._finished = False
+        self._began = time.monotonic()
+        self._ticker.start()
         self._set_step(0)
         self._set_counters()
         self._thread = _Developer(self._rolls, self._settings)
@@ -674,6 +689,7 @@ class DevelopingScreen(QWidget):
         thread = self._thread
         if thread is not None and thread.isRunning():
             thread.stop()
+        self._ticker.stop()
 
     def stop_run(self):
         self.stop_thread()
@@ -705,6 +721,7 @@ class DevelopingScreen(QWidget):
         self._set_counters()
 
     def _on_done(self):
+        self._ticker.stop()
         if self._finished:
             # it ran the whole way, so the counters are the run's own last word.
             # A run that was stopped keeps whatever it reached rather than

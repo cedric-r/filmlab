@@ -23,9 +23,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from filmlab.app import MainWindow  # noqa: E402
+# NB: no Qt at module scope. `multiprocessing` spawns by re-importing the parent's
+# __main__, which is this file, so anything imported here is imported again by every
+# worker -- and a worker that imports the window costs seconds before it develops
+# anything. Importing the app inside main() is what keeps this a measurement of the
+# app rather than of itself.
 
 FAILURES: list[str] = []
 
@@ -45,6 +48,9 @@ def main(argv: list[str]) -> int:
     stop_after = float(argv[2]) if len(argv) > 2 else 0.0
     shots = Path(argv[3]) if len(argv) > 3 else None
 
+    from PySide6.QtWidgets import QApplication
+
+    from filmlab.app import MainWindow
     from filmlab.library import pictures, printed_under, scan
 
     app = QApplication.instance() or QApplication([])
