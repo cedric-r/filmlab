@@ -83,11 +83,53 @@ HERE = ROOT / "verification" / "darkrooms"
 LIMIT = (0.5, 2.0)
 
 # the frames kept locally, and the film each was shot on: an EOS 6D, November
-# 2023, CineStill 800T (roll 096)
+# 2023, CineStill 800T (roll 096, the whole of it). Eight of these ten are portrait
+# -- the camera held sideways -- and two are exposed so far up that mfilm's own
+# exposure clamps. Frames whose files are not here are skipped, so the roll can be
+# run whole where it is and two frames of it anywhere else.
 FRAMES = {
     7794: "cinestill800t",
     7795: "cinestill800t",
+    7796: "cinestill800t",
+    7797: "cinestill800t",
+    7798: "cinestill800t",
+    7799: "cinestill800t",
+    7800: "cinestill800t",
+    7801: "cinestill800t",
+    7802: "cinestill800t",
+    7803: "cinestill800t",
 }
+
+# The gate: the two frames that have always been here, on which the reference and
+# filmlab agree to a third of a unit.
+#
+# The *roll* is walked with `--roll`, and it is a reading rather than a gate, because
+# it says something no tolerance can hold. At Darkrooms' key whole roll 096 reads, on
+# the mean against Darkrooms' own Full print:
+#
+#     7794 0.300   7796 0.610   7798 0.781   7800 0.688   7802 0.296
+#     7795 0.297   7797 0.620   7799 0.761   7801 0.684   7803 0.297
+#
+# Six of the ten are half a unit out, from two different causes.
+#
+# The four exposed at +2.1 to +2.2 EV (7794, 7795, 7802, 7803) are the ones the key
+# correction fixes, and they are the four that pass. The other four that could be keyed
+# at all -- 7796, 7797, 7800, 7801, at +0.23 to +0.56 EV -- read 0.22 to 0.27 at
+# *mfilm's* key instead, and all four of them were read both ways:
+#
+#     7796 0.610 -> 0.265      7800 0.688 -> 0.249
+#     7797 0.617 -> 0.219      7801 0.684 -> 0.270
+#
+# so the same correction that fixes the dark frames is what spoils these. No constant key
+# can be right in both directions: Darkrooms is flattening the exposure rather than
+# shifting it, and `SCAN_RANGE` in its own build says as much.
+#
+# The other two, 7798 and 7799, are a separate question: they are exposed above mfilm's
+# own +3.5 EV clamp, so both keys clamp them and their 0.78 is the clamp rather than the
+# key.
+#
+# That is the open question, and until it is answered the roll is read rather than gated.
+GATE = (7794, 7795)
 
 # size -> (suffix of the print's file name, what made it, is it the reference?)
 # Darkrooms is what filmlab is matched to; mfilm is a reading and never fails.
@@ -205,7 +247,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     where = Path(args.dir)
-    present = [n for n in FRAMES if (where / f"IMG_{n}.CR2").is_file()]
+    wanted = FRAMES if "--roll" in list(argv or []) else GATE
+    present = [n for n in wanted if (where / f"IMG_{n}.CR2").is_file()]
     if not present:
         print(f"  no photographs in {where} — the owner's own, so not in the "
               f"repository;")
