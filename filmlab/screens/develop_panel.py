@@ -132,10 +132,11 @@ def _rule() -> QFrame:
 def _combo(items: list[tuple], current=None) -> QComboBox:
     """A combo, with the item whose data is `current` selected.
 
-    `current` is whatever the item's data is -- a stock's key, or a stop as a float --
-    and is compared as it is. It was being passed as a string against float data, which
-    found nothing and left the exposure ladder on its first item, `+2.0 stops`, and every
-    run from the panel came out two stops over.
+    `current` is whatever the item's data is -- a stock's key, or a stop as a number -- and
+    is compared as it is, so what is asked for is what gets selected. The exposure ladder
+    was asked for `"0.0"` while its items carried `"+0.0"`, which found nothing and left
+    it on its first item, `+2.0 stops`; every run from the panel came out two stops over
+    until that was measured.
     """
     box = QComboBox()
     box.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -470,7 +471,10 @@ class DevelopPanel(QWidget):
         exposure = QVBoxLayout()
         exposure.setContentsMargins(0, 0, 0, 0)
         exposure.setSpacing(6)
-        self.exposure = _combo([(f"{stop:+.1f}",
+        # the item's data is the stop itself, so "start in the middle" is an exact
+        # lookup; as strings, "+0.0" was never found and the ladder silently sat on
+        # +2.0 stops
+        self.exposure = _combo([(stop,
                                  f"{stop:+.1f} stops" if stop else "as the camera judged")
                                 for stop in STOPS], 0.0)
         self.exposure.setFixedWidth(196)
