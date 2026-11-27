@@ -142,11 +142,20 @@ class MainWindow(QMainWindow):
         return demo_mod.demo_source(), demo_mod.demo_rolls()
 
     def _load(self, source: Source, rolls: list[Roll],
-              prints: dict | None = None, seconds: int | None = None):
+              prints: dict | None = None, seconds: int | None = None,
+              lights_rolls: list[Roll] | None = None):
+        """A source and its rolls: what the rolls screen shows, and which of them the
+        lights screen is about.
+
+        A folder opened fresh has developed nothing yet, so it passes an empty list and
+        lights on is empty until a run fills it; the demo passes nothing and shows the
+        lot, which is what a demo is for.
+        """
         self.source = source
         self.header.set_source(source.label)
         self.rolls.show_rolls(source, rolls, prints)
-        self.lights.show_lights(rolls, prints or {}, seconds)
+        self.lights.show_lights(rolls if lights_rolls is None else lights_rolls,
+                                prints or {}, seconds)
         self.go("rolls")
 
     def open_source(self, root, dest: str | None = None) -> None:
@@ -156,7 +165,10 @@ class MainWindow(QMainWindow):
         except OSError:
             self.header.set_state("COULD NOT READ THAT FOLDER")
             return
-        self._load(source, rolls, prints, printed_seconds(prints))
+        # lights on is about what a run just made, so a folder opened fresh has nothing
+        # for it yet -- it was listing every roll in the folder, developed or not
+        self._developed = []
+        self._load(source, rolls, prints, printed_seconds(prints), lights_rolls=[])
         if not rolls:
             self.header.set_state("NO ROLLS IN THIS FOLDER")
 
@@ -171,6 +183,7 @@ class MainWindow(QMainWindow):
         settings = dict(settings or {})
         if not settings.get("out") and self.source is not None:
             settings["out"] = self.source.dest          # where the prints are to go
+        self._developed = list(rolls)          # what lights on is about afterwards
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
         self.developing.start(rolls, settings)
         self.go("developing")
@@ -195,8 +208,13 @@ class MainWindow(QMainWindow):
         except OSError:
             return
         self.source = source
+        # the roll objects are new after a read, so the ones this session developed are
+        # matched by name and handed on: lights on is about them, not about the folder
+        by_name = {r.folder: r for r in rolls}
+        developed = [by_name[r.folder] for r in getattr(self, "_developed", [])
+                     if r.folder in by_name]
         self.rolls.show_rolls(source, rolls, prints)
-        self.lights.show_lights(rolls, prints, printed_seconds(prints))
+        self.lights.show_lights(developed, prints, printed_seconds(prints))
 
     # -- routing ----------------------------------------------------------
 

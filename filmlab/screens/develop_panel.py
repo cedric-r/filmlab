@@ -129,19 +129,36 @@ def _rule() -> QFrame:
     return line
 
 
-def _combo(items: list[tuple[str, str]], current: str = "") -> QComboBox:
+def _combo(items: list[tuple], current=None) -> QComboBox:
+    """A combo, with the item whose data is `current` selected.
+
+    `current` is whatever the item's data is -- a stock's key, or a stop as a float --
+    and is compared as it is. It was being passed as a string against float data, which
+    found nothing and left the exposure ladder on its first item, `+2.0 stops`, and every
+    run from the panel came out two stops over.
+    """
     box = QComboBox()
     box.setCursor(Qt.CursorShape.PointingHandCursor)
     box.setStyleSheet(_COMBO_SHEET)
-    # a combo's minimum width is its longest item's, and that would be the width
-    # of the panel: say how much of an item to measure instead
+    # a combo's minimum width is its longest item's, and that would be the width of the
+    # panel: say how much of an item to measure instead
     box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     box.setMinimumContentsLength(12)
     for key, name in items:
         box.addItem(name, key)
-    index = box.findData(current)
-    if index >= 0:
-        box.setCurrentIndex(index)
+    if current is not None:
+        index = box.findData(current)
+        if index >= 0:
+            box.setCurrentIndex(index)
+
+    # the list it drops down: as wide as its longest item, elided rather than scrolled
+    # sideways, and no bar across the bottom of it
+    view = box.view()
+    widest = max((box.fontMetrics().horizontalAdvance(box.itemText(i))
+                  for i in range(box.count())), default=0)
+    view.setMinimumWidth(widest + 30)
+    view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    view.setTextElideMode(Qt.TextElideMode.ElideRight)
     return box
 
 
@@ -452,7 +469,7 @@ class DevelopPanel(QWidget):
         exposure.setSpacing(6)
         self.exposure = _combo([(f"{stop:+.1f}",
                                  f"{stop:+.1f} stops" if stop else "as the camera judged")
-                                for stop in STOPS], "0.0")
+                                for stop in STOPS], 0.0)
         self.exposure.setFixedWidth(196)
         line = QHBoxLayout()
         line.setSpacing(14)

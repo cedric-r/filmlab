@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,
                                QWidget)
 
 from .. import theme
+from ..library import printed_under
 from ..model import Roll, short_name
 from ..rolls import MONTHS
 from ..widgets.canister import Canister
@@ -204,7 +205,7 @@ class DevelopedRow(QFrame):
     picked = Signal(int)
     open_folder = Signal(object)
 
-    def __init__(self, roll: Roll, index: int, parent=None):
+    def __init__(self, roll: Roll, index: int, prints: int | None = None, parent=None):
         super().__init__(parent)
         self.roll = roll
         self.index = index
@@ -223,7 +224,9 @@ class DevelopedRow(QFrame):
         name = QLabel(roll.folder)
         name.setProperty("role", "title")
         col.addWidget(name)
-        sub = QLabel(f"{_plural(roll.frames, 'print')}  ·  contact sheet")
+        # the prints that exist, not the roll's exposures
+        sub = QLabel(f"{_plural(roll.frames if prints is None else prints, 'print')}"
+                     f"  ·  contact sheet")
         sub.setProperty("role", "muted")
         col.addWidget(sub)
         lay.addLayout(col, 1)
@@ -491,17 +494,43 @@ class LightsScreen(QWidget):
         """
         self.rolls = list(rolls)
         self._prints = dict(prints) if prints else {}
+        # by roll number, which is how a roll is identified when its print folder is not
+        # named after it: Darkrooms' are `large - X` and `small - X`
+        self._by_number = printed_under(self._prints)
         self._elapsed = elapsed
         self._build_rows()
         self._build_chips()
         self._refresh_caption()
         self._select(min(self._current, len(self.rolls) - 1) if self.rolls else 0)
 
+    def _entry_for(self, roll: Roll) -> dict | None:
+        """This roll's prints, whatever its print folder happens to be called.
+
+        The app names a folder of prints after the roll, and Darkrooms names its
+        `large - X` and `small - X`, so a roll is looked up by its own number as well as
+        by name. Looking up the name alone left the sheet empty and the caption saying
+        "0 prints" while the list beside it knew better.
+        """
+        for key in (roll.folder, getattr(roll, "number", None)):
+            if key and key in self._prints:
+                return self._prints[key]
+        return self._by_number.get(_roll_id(roll))
+
+    def _count_for(self, roll: Roll) -> int:
+        """How many prints there are for this roll, which is not its exposures."""
+        entry = self._entry_for(roll)
+        if not entry:
+            return 0
+        paths = entry.get("paths") if isinstance(entry, dict) else entry
+        try:
+            return len(list(paths or ()))
+        except TypeError:
+            return 0
+
     def _refresh_caption(self):
-        # how many prints there are, not how many exposures the roll holds: a
-        # folder with two of a roll's ten developed says two
-        prints = sum(len((self._prints.get(r.folder) or {}).get("paths") or ())
-                     for r in self.rolls)
+        # how many prints there are, not how many exposures the roll holds: a roll with
+        # two of its ten developed says two
+        prints = sum(self._count_for(r) for r in self.rolls)
         seconds = (self._elapsed if self._elapsed is not None
                    else round(prints * DEMO_SECONDS_PER_PRINT))
         self.caption.setText(f"{_plural(prints, 'print')} in {_clock(seconds)}"
@@ -514,7 +543,7 @@ class LightsScreen(QWidget):
                 item.widget().deleteLater()
         self._rows = []
         for i, roll in enumerate(self.rolls):
-            row = DevelopedRow(roll, i)
+            row = DevelopedRow(roll, i, self._count_for(roll))
             row.picked.connect(self._select)
             row.open_folder.connect(lambda _roll: self.show_in_folder.emit())
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
@@ -549,7 +578,7 @@ class LightsScreen(QWidget):
 
     def _sheet_pixmap(self, roll: Roll) -> QPixmap | None:
         """The sheet ``contact_sheet`` made for a roll, or None for none yet."""
-        entry = self._prints.get(roll.folder)
+        entry = self._entry_for(roll)
         if not entry:
             return None
         sheet = paths = record = None
@@ -557,8 +586,9 @@ class LightsScreen(QWidget):
         if isinstance(entry, dict):
             sheet = entry.get("sheet")
             paths = entry.get("paths")
+            # the entry's `record` is the json the folder carries, and the entry's
+            # `film` is the engine's key: neither is what contact_sheet wants
             record = entry.get("record")
-            film = entry.get("film", film)
         elif isinstance(entry, (str, Path)):
             sheet = entry
         else:
@@ -570,7 +600,7 @@ class LightsScreen(QWidget):
                 from ..folder import contact_sheet
                 from ..rolls import Roll as RollRecord
                 out = Path(tempfile.gettempdir()) / f"filmlab-sheet-{abs(hash(roll.folder))}.jpg"
-                if record is None:
+                if not isinstance(record, RollRecord):
                     record = RollRecord(number=_roll_id(roll), film=roll.stock.key,
                                         exposures=roll.total)
                 contact_sheet([Path(x) for x in paths], record, film, out)
