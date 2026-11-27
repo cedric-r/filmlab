@@ -211,10 +211,11 @@ def scan(root, dest: str | None = None) -> tuple[Source, list[Roll], dict[str, d
             total=record.exposures,
             raw_bytes=raw,
             developed=entry is not None,
+            # `No roll log` means no record at all; a finished roll carries no badge,
+            # which is what Darkrooms' own cards do
             record=record,
             raws=str(record.where.parent) if record.where is not None else "",
-            badge="Developed" if entry else ("In the camera" if not record.rewound
-                                             else "No roll log"),
+            badge="Developed" if entry else ("" if record.rewound else "In the camera"),
         ))
     try:
         free = shutil.disk_usage(root).free // (1 << 30)

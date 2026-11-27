@@ -9,6 +9,7 @@ you are still looking at the rolls while you choose what to do with them.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -218,15 +219,22 @@ def main(argv=None) -> int:
     ap.add_argument("--screen", default="rolls", choices=ROUTES,
                     help="which screen --shot renders")
     ap.add_argument("--size", default="1440x900")
+    ap.add_argument("folder", metavar="FOLDER", nargs="?",
+                    help="a folder of RAW files to open, as --source does; a photograph "
+                         "dropped on the app opens the folder it is in")
     args = ap.parse_args(argv)
+    source = args.source or args.folder
+    if source and Path(source).is_file():
+        # a photograph dropped onto the app: the folder it is in is the source
+        source = str(Path(source).parent)
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("filmlab")
     app.setApplicationDisplayName("filmlab")
     app.setStyleSheet(theme.stylesheet())
 
-    win = MainWindow(demo=args.demo or (bool(args.shot) and not args.source),
-                     folder=args.source)
+    win = MainWindow(demo=args.demo or (bool(args.shot) and not source),
+                     folder=source)
     w, _, h = args.size.partition("x")
     win.resize(int(w), int(h))
 

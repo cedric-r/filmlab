@@ -175,6 +175,7 @@ class RollCard(QFrame):
         self.badge.setProperty("role", "faint")
         self.badge.setStyleSheet(
             "border:1px solid #3a3835;border-radius:11px;padding:3px 10px;")
+        self.badge.setVisible(bool(roll.badge))     # nothing worth saying, no pill
         right.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignRight)
         right.addStretch(1)
         frames = QPushButton("Frames ⌄")
@@ -374,8 +375,10 @@ class RollsScreen(QWidget):
 
     def _refresh_bar(self):
         picked = self.selected()
-        self.count.setText(f"{len(self.rolls)} rolls  ·  "
-                           f"{sum(r.frames for r in self.rolls)} photos")
+        rolls = len(self.rolls)
+        photos = sum(r.frames for r in self.rolls)
+        self.count.setText(f"{rolls} roll{'s' if rolls != 1 else ''}  ·  "
+                           f"{photos} photo{'s' if photos != 1 else ''}")
         self.to_develop.setText(f"{sum(r.frames for r in picked)} to develop"
                                 if picked else "")
         self.develop_btn.setText(f"Develop {len(picked)}…" if picked else "Develop…")
