@@ -766,6 +766,17 @@ class DevelopingScreen(QWidget):
         self._began = time.monotonic()
         self._ticker.start()
         self._set_step(0)
+        # Nothing of the last run survives on the screen. The tray and the line are the
+        # only two things here that hold a picture, and neither used to be emptied: a run
+        # began with the previous run's print still in the tray, and said "roll 1 of 1"
+        # from the run before.
+        self._roll_index = 0
+        self._workers = 0
+        self._drying_roll = None        # no roll has reported yet: the first one clears
+        self.tray.set_photo(None)
+        self.drying.clear()
+        if self._rolls:
+            self._set_place(self._rolls[0], 0)
         self._set_counters()
         self._thread = _Developer(self._rolls, self._settings)
         self._thread.progress.connect(self._on_progress)
@@ -801,6 +812,7 @@ class DevelopingScreen(QWidget):
         if "roll_index" in state and state["roll_index"] != getattr(self, "_drying_roll", None):
             self._drying_roll = state["roll_index"]
             self.drying.clear()                  # another roll on the line, nothing dry
+            self.tray.set_photo(None)            # nor the last film's print in the tray
         if state.get("picture"):
             self.tray.set_photo(QPixmap(str(state["picture"])),
                                 state.get("frame_no", 0), self._total)
