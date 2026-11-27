@@ -345,6 +345,12 @@ class _Developer(QThread):
             pass
         except Exception as exc:  # noqa: BLE001 — a roll can fail; say so, do not die
             self.progress.emit({"error": f"{type(exc).__name__}: {exc}"})
+            # The panel's one line is all anyone sees of this, and a windowed build has
+            # no console to keep it; the parent's output is already pointed at the log in
+            # that case, so the reason outlives the window.
+            import traceback
+
+            traceback.print_exc()
         finally:
             self.done.emit()
 

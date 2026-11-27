@@ -78,6 +78,20 @@ PyInstaller builds for the platform it runs on, so this wants a Windows machine 
 - **In `cmd.exe`, `set VAR=value && cmd` puts the space into the value.** Qt was handed
   `"offscreen "` and refused to start. Quote the assignment:
   `set "QT_QPA_PLATFORM=offscreen" && …`.
+- **A frozen build's workers re-run the executable; they are not forked.** Windows starts
+  a worker as `filmlab.exe --multiprocessing-fork parent_pid=… pipe_handle=…`, so the
+  entry script is entered a *second* time, and `multiprocessing.freeze_support()` is the
+  call that turns that entrant into a worker. Without it the worker walks into filmlab's
+  own argument parser, is told the flag is unrecognised, and exits — and the run that
+  spawned it waits for frames that will never be written. This is what "I started
+  processing and nothing is happening" was, and the whole of the evidence was:
+
+      --- argv ['--multiprocessing-fork', 'parent_pid=4624', 'pipe_handle=5268'], win32, frozen True ---
+      filmlab: error: unrecognized arguments: --multiprocessing-fork pipe_handle=5268
+
+  It is a quiet trap in the worst way: with a *single* frame the pool is not used at all
+  (`if jobs > 1 and len(todo) > 1`), so a one-frame check passes while every folder of two
+  or more frames is broken. Check with at least two frames.
 
 ### Where the built one lives
 
@@ -93,7 +107,11 @@ The venv was copied rather than made afresh, which works because it is only ever
 through `venv\Scripts\python.exe -m …`; the `pip.exe`/`pyinstaller.exe` shims next to it
 still hold the old absolute path and are not used.
 
-What was checked on the build: `--films` lists 68 films; `--demo --shot --screen rolls`
+What was checked on the build: `--films` lists 68 films; four frames of roll 096
+developed through the exe, four at a time on the pool, are all byte for byte what Linux
+writes of the same frames (`471ab41ea7edd4c7`, `a56549b6524c7b75`, `c04b745d99eaa81e`,
+`0e60832d3b93bf8a`) — the contact sheet beside them differs and should, since it has
+`ROLL 096` and a frame number drawn on it; `--demo --shot --screen rolls`
 writes a PNG, so the interface, the fonts and the assets are in the bundle; and
 `--develop IMG_7794.CR2 --film cinestill800t --print small --out one.jpg` writes a JPEG
 whose SHA256 is `471ab41ea7edd4c77749f2ef006b5a489781e1bb74edee6f7d0931335a8b8d3d` —

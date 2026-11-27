@@ -17,6 +17,7 @@ import json
 import multiprocessing as mp
 import os
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import numpy as np
@@ -292,7 +293,21 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
                 landed, _ = wait(list(running), return_when=FIRST_COMPLETED)
                 for future in landed:
                     running.pop(future, None)
-                    out = future.result()
+                    try:
+                        out = future.result()
+                    except BrokenProcessPool as exc:
+                        # A worker that dies takes the pool down, and the message for
+                        # that ("a child process terminated abruptly") says nothing a
+                        # person can act on. It is also the one failure the parent
+                        # cannot see the reason for, since a worker's own words go to
+                        # its stderr and a windowed build has none. So say what is
+                        # known: how far it got, and the two reasons it happens.
+                        raise RuntimeError(
+                            f"the workers stopped after {seen} of {len(todo)} "
+                            f"frame(s). A worker dying is usually memory at this "
+                            f"size, or a crash on the frame it was given; what it "
+                            f"printed, if anything, is in the log beside the run."
+                        ) from exc
                     seen += 1
                     print(f"    {out.name}  [{seen}/{len(todo)}]")
                     if on_frame:

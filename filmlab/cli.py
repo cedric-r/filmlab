@@ -44,6 +44,15 @@ def _a_place_to_print(argv) -> None:
 
 
 def main(argv=None) -> int:
+    # A spawned worker re-runs the executable with `--multiprocessing-fork`, and on a
+    # frozen build that lands here. This must come before the arguments are read: it is
+    # what turns that entrant into a worker rather than a run that rejects the flag.
+    # Registro-free in a normal run, and in run_filmlab.py as well, which is the entry
+    # point PyInstaller actually freezes.
+    import multiprocessing
+
+    multiprocessing.freeze_support()
+
     argv = list(sys.argv[1:] if argv is None else argv)
     _a_place_to_print(argv)
     if argv[:1] in (["-h"], ["--help"]):
