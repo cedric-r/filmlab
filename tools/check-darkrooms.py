@@ -120,13 +120,29 @@ FRAMES = {
 #     7796 0.610 -> 0.265      7800 0.688 -> 0.249
 #     7797 0.617 -> 0.219      7801 0.684 -> 0.270
 #
-# so the same correction that fixes the dark frames is what spoils these. No constant key
-# can be right in both directions: Darkrooms is flattening the exposure rather than
-# shifting it, and `SCAN_RANGE` in its own build says as much.
+# so the same correction that fixes the dark frames is what spoils these.
 #
-# The other two, 7798 and 7799, are a separate question: they are exposed above mfilm's
-# own +3.5 EV clamp, so both keys clamp them and their 0.78 is the clamp rather than the
-# key.
+# `tools/sweep-exposure.py` swept seven frames of this roll against Darkrooms' own print and
+# answered why. Every frame's best exposure is within a rung of where the engine already
+# is -- 0.00 EV for two of them (7794, 7802) and +0.05 EV for the other five (7796, 7797,
+# 7800, 7801, 7798), interpolated between the rungs the sweep actually walked, 0.10 EV
+# apart -- and a line through the optima has no slope at all (r2 0.19). Darkrooms is *not*
+# flattening the exposure, which is what this comment said before the sweep was run.
+#
+# What it is, is steep. 7796 reads 0.607 with the ladder at 0.00 EV and 0.331 with it at
+# +0.10: a third of a unit across a tenth of a stop. The two keys differ by 0.065 EV -- by
+# that slope, 0.18 of a unit -- which is wider than the roll's own spread of optima
+# (0.00 to +0.05). So mfilm's key lands near the bright frames' optimum and past the dark
+# frames', and the sign appears to flip with nothing flattening. The engine's Darkrooms key
+# sits at the dark frames' optimum and the bright ones want half a rung more: a refinement
+# worth 0.03 EV, not a fix, and moving the key would trade four passing frames for four
+# failing ones.
+#
+# The other two, 7798 and 7799, are a separate question, and the sweep says it is not an
+# exposure question: 7798's best is 0.895, and no rung gets it below 0.952 -- 1.014 with
+# the ladder at 0.00 EV, 0.952 at +0.10 -- where the frames above reach 0.26. Both frames
+# are exposed above mfilm's own +3.5 EV clamp, which is where to look next, but a clamp
+# does not explain a floor near 0.9.
 #
 # That is the open question, and until it is answered the roll is read rather than gated.
 GATE = (7794, 7795)
