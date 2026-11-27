@@ -31,6 +31,7 @@ See `_demosaic`.
 from __future__ import annotations
 
 import enum
+import os
 
 import numpy as np
 
@@ -278,6 +279,56 @@ def grain_weight(l):
 #: implementation of it, and a table lookup where there used to be about sixteen passes
 #: over a full-width row.
 GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
+
+
+#: How far Darkrooms' soften spreads the light, in the print's own pixels. Fitted, not
+#: transcribed: mfilm has no such stage, so there was nothing to transcribe it from. At Full
+#: this is what takes our two-to-four pixel energy down by the factor the measurement against
+#: Darkrooms' own prints asks for.
+#:
+#: FILMLAB_SOFTEN_SIGMA moves it, so that the fit can sweep it without editing this file.
+#: That hook comes out when the number is settled.
+SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "0.85"))
+
+
+def gaussian_taps(sigma: float) -> np.ndarray:
+    """A normalised 1D Gaussian, wide enough to be nothing at its ends."""
+    r = max(1, int(np.ceil(2.5 * np.float32(sigma))))
+    x = np.arange(-r, r + 1, dtype=np.float32)
+    k = np.exp(-(x * x) / np.float32(2.0 * sigma * sigma))
+    return (k / k.sum()).astype(np.float32)
+
+
+def soften(lin: np.ndarray, sigma: float = SOFTEN_SIGMA) -> np.ndarray:
+    """`blur_channels`: light spreading through the emulsion, one channel at a time.
+
+    A channel at a time, padded by reflection, because at Full the three together are
+    240 MB and a worker already peaks at 2.6 GB: this way the extra alive at once is one
+    channel's worth, and a pixel at the edge keeps its own value. A Gaussian of sigma s
+    multiplies the amplitude at f cycles a pixel by exp(-2 pi^2 s^2 f^2), so five pixels
+    and coarser come through where they were.
+    """
+    if sigma <= 0:
+        return lin
+    k = gaussian_taps(sigma)
+    r = (len(k) - 1) // 2
+    out = np.empty_like(lin)
+    for c in range(lin.shape[2]):
+        # in float, because `lin` is mfilm's own integer arithmetic and a blur of integers
+        # is a blur of its own rounding: the stage leaves integers behind it
+        plane = lin[:, :, c].astype(np.float32)
+        for axis in (1, 0):
+            pad = [(0, 0), (0, 0)]
+            pad[axis] = (r, r)
+            p = np.pad(plane, pad, mode="edge")
+            acc = np.zeros_like(plane)
+            for i, kv in enumerate(k):
+                sl = [slice(None), slice(None)]
+                sl[axis] = slice(i, i + plane.shape[axis])
+                acc += p[tuple(sl)] * kv
+            plane = acc
+        out[:, :, c] = np.floor(plane + np.float32(0.5))
+    return out
 
 
 def _vignette(n):
@@ -796,6 +847,9 @@ class Develop:
     def _apply(self, lin: np.ndarray) -> np.ndarray:
         """6, 7, 8 and 9 -- the vignette, the glow, the film's table and the
         grain -- on a print of whatever size the exposure left behind."""
+        # and before any of them, Darkrooms' own stage: the light spreading through the
+        # emulsion. The grain is added after this, so the grain itself is untouched.
+        lin = soften(lin)
         bh, bw = lin.shape[0], lin.shape[1]
         vig_x = _vignette(bw)
         vig_y = _vignette(bh)

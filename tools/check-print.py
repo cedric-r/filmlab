@@ -47,17 +47,23 @@ PHOTOGRAPHS = VERIFY / "darkrooms"
 #: Taken 2026-11-26, at the desktop's scanner key, and **deliberately** not
 #: re-taken since: the row-block refactor of `_finish` had to leave every one of
 #: them alone, and it did.
+# The pins were retaken on 2026-11-27, once, when Darkrooms' soften went in: the stage
+# exists to alter the print -- it takes one to three pixel energy that mfilm never took --
+# so every size that goes through `_apply` moved and was re-pinned deliberately. SMALL did
+# not move and must not: the 720x480 print is `_picture_screen`, the camera's own screen
+# path, which is the one size where filmlab follows mfilm by decision.
+
 PRINTS = {
     ("SAMPLE.CR2", "portra400", "SMALL"): "8528f08d15c5de83",
-    ("SAMPLE.CR2", "portra400", "MEDIUM"): "a8e7d338f195ffb1",
-    ("SAMPLE.CR2", "portra400", "LARGE"): "59b2b780bcba9213",
-    ("SAMPLE.CR2", "portra400", "FULL"): "4ef30a4c39630e3d",
-    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "491cffe59c8162ed",
-    ("IMG_7794.CR2", "cinestill800t", "FULL"): "6f0516feb00a1722",
+    ("SAMPLE.CR2", "portra400", "MEDIUM"): "845275c64a3c78af",
+    ("SAMPLE.CR2", "portra400", "LARGE"): "cf0b823f9a01d6d3",
+    ("SAMPLE.CR2", "portra400", "FULL"): "636977f5795953f8",
+    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "f98178042c2c87e5",
+    ("IMG_7794.CR2", "cinestill800t", "FULL"): "5037ca4f16d116d4",
     #: the same roll, the same body, the same film, and the only portrait frame here:
     #: without it the one-to-one path's transpose and flips are never exercised
-    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "024f1bf0ffe9ae96",
-    ("IMG_7796.CR2", "cinestill800t", "FULL"): "ca0280c96b739cae",
+    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "78fac2b5501c98e8",
+    ("IMG_7796.CR2", "cinestill800t", "FULL"): "e311f69db97a46d0",
 }
 
 
