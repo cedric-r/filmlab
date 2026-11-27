@@ -349,11 +349,15 @@ class _Developer(QThread):
             self.done.emit()
 
     def _develop(self):
-        from ..engine.develop import SCAN_KEY, SCAN_KEY_DARKROOMS, size_of
+        from ..engine.develop import SCAN_KEY, SCAN_KEY_DARKROOMS, Size, size_of
         from ..folder import develop_one, worker_count
 
         s = self.settings
-        size = size_of(s.get("size") or "full")
+        # `Size.SMALL` is 0, so `s.get("size") or "full"` quietly developed at Full:
+        # a size of zero is a size, not an absence. Found by timing the window against
+        # the command line on the same roll: 80.7s against 5s, at sixteen times the
+        # work a frame and enough memory that the window aborted in a paint.
+        size = size_of(s["size"]) if s.get("size") is not None else Size.FULL
         quality = int(s.get("quality") or 92)
         key = str(s.get("key") or "darkrooms").lower()
         scan_key = SCAN_KEY if key.startswith("mfilm") else SCAN_KEY_DARKROOMS
