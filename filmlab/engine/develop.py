@@ -282,13 +282,17 @@ GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 
 
 #: How far Darkrooms' soften spreads the light, in the print's own pixels. Fitted, not
-#: transcribed: mfilm has no such stage, so there was nothing to transcribe it from. At Full
-#: this is what takes our two-to-four pixel energy down by the factor the measurement against
-#: Darkrooms' own prints asks for.
+#: transcribed: mfilm has no such stage, so there was nothing to transcribe it from.
+#:
+#: Fitted against Darkrooms' own prints of all twenty frames of roll 107, scored where a
+#: low-pass is responsible -- 0.1 cycles a pixel and finer -- as the RMS of log2(theirs over
+#: ours) across the bands: 2.228 with no soften, 1.355 at 0.85, 1.295 at this value. Larger
+#: than the linear-light arithmetic alone suggests, because the blur is in linear light and
+#: the measurement is on the gamma-encoded print, where the same filter reads smaller.
 #:
 #: FILMLAB_SOFTEN_SIGMA moves it, so that the fit can sweep it without editing this file.
-#: That hook comes out when the number is settled.
-SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "0.85"))
+#: That hook comes out when the fit ends.
+SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "1.15"))
 
 
 def gaussian_taps(sigma: float) -> np.ndarray:

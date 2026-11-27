@@ -55,15 +55,15 @@ PHOTOGRAPHS = VERIFY / "darkrooms"
 
 PRINTS = {
     ("SAMPLE.CR2", "portra400", "SMALL"): "8528f08d15c5de83",
-    ("SAMPLE.CR2", "portra400", "MEDIUM"): "845275c64a3c78af",
-    ("SAMPLE.CR2", "portra400", "LARGE"): "cf0b823f9a01d6d3",
-    ("SAMPLE.CR2", "portra400", "FULL"): "636977f5795953f8",
-    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "f98178042c2c87e5",
-    ("IMG_7794.CR2", "cinestill800t", "FULL"): "5037ca4f16d116d4",
+    ("SAMPLE.CR2", "portra400", "MEDIUM"): "f49b7dc677841f2b",
+    ("SAMPLE.CR2", "portra400", "LARGE"): "48ca28f4750e0aa1",
+    ("SAMPLE.CR2", "portra400", "FULL"): "980296ec3b5fe4a7",
+    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "4c0778e099e5d8d5",
+    ("IMG_7794.CR2", "cinestill800t", "FULL"): "7d161b535a91d900",
     #: the same roll, the same body, the same film, and the only portrait frame here:
     #: without it the one-to-one path's transpose and flips are never exercised
-    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "78fac2b5501c98e8",
-    ("IMG_7796.CR2", "cinestill800t", "FULL"): "e311f69db97a46d0",
+    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "b5b23897f1f403f7",
+    ("IMG_7796.CR2", "cinestill800t", "FULL"): "4dc0f8dbf128625f",
 }
 
 
