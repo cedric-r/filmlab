@@ -114,6 +114,11 @@ def main(argv: list[str]) -> int:
     got = wait_for(app, lambda: screen.tray._print is not None, 60)
     check("the first run put a print in the tray", got,
           f"after {time.monotonic() - began:.1f}s")
+    # the line is as long as the roll the run is developing, which comes off the run's own
+    # progress signal -- the signal says 2 frames for this roll
+    slots = getattr(screen.drying, "_slots", None)
+    check("the line is the roll's own length, not a fixed twelve",
+          slots == int(first.frames), f"{slots} slots against the roll's {first.frames} frames")
     check("and hung that frame on the line", bool(screen.drying._pics),
           f"{len(screen.drying._pics)} hung")
     if screen._thread is not None and screen._thread.isRunning():

@@ -85,25 +85,57 @@ def _rgba(token: str, alpha: int) -> QColor:
 
 
 class DryingLine(QWidget):
-    """The line the finished strips hang on: three strips, a few empty clips."""
+    """The line the finished strips hang on: one slot for every frame of the roll.
 
-    def __init__(self, count: int = 3, parent=None):
+    A strip holds four frames, and there are as many strips as the roll needs, so a
+    two-frame roll hangs one short strip and a thirty-six frame roll hangs nine. The
+    strips share the width and scale with it, which is the only way thirty-six frames fit
+    on one line -- and the frames keep their shape as they scale.
+    """
+
+    SLOTS_PER_STRIP = 4
+
+    def __init__(self, slots: int = 12, parent=None):
         super().__init__(parent)
-        self.count = max(1, count)
+        self._slots = max(1, int(slots or 1))
         self._pics: dict = {}          # frame number, less one, to its print
         self.setFixedHeight(120)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def set_frames(self, frames: int) -> None:
+        """How many frames the roll on the line has. One slot each, no more and no less.
+
+        Called when a roll is announced, and again when the run starts, so the line is
+        drawn for the roll being developed rather than for a fixed twelve.
+        """
+        slots = max(1, int(frames or 0))
+        if slots == self._slots:
+            return
+        self._slots = slots
+        self._pics.clear()             # another roll is dry here now
+        self.update()
+
+    def _strips(self) -> list[int]:
+        """The frames on each strip, in order: nine fours for thirty-six, and 4, 4, 2 for ten."""
+        per = self.SLOTS_PER_STRIP
+        return [min(per, self._slots - i * per)
+                for i in range(math.ceil(self._slots / per))]
 
     def paintEvent(self, _event):  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = float(self.width())
         line_y = 15.0
-        strip_h = 84.0
-        strip_w = min(300.0, (w - 200.0) / self.count)
-        gap = 74.0
-        span = self.count * strip_w + (self.count - 1) * gap
-        start = max(20.0, (w - span) / 2)
+        strips = self._strips()
+        # one frame's width: the frames and the gaps between them have to fit the width,
+        # and 70 is what a twelve-frame roll gets today, so its look is unchanged
+        fgap, sgap = 0.08, 0.70
+        spare = sum((k - 1) * fgap for k in strips) + (len(strips) - 1) * sgap
+        u = min(70.0, max(8.0, (w - 40.0) / (self._slots + spare)))
+        widths = [k * u + (k - 1) * u * fgap for k in strips]
+        gap = u * sgap
+        span = sum(widths) + (len(strips) - 1) * gap
+        start = max(16.0, (w - span) / 2)
 
         # the line itself
         p.setPen(QPen(QColor(theme.HAIRLINE_STRONG), 1.4))
@@ -114,11 +146,14 @@ class DryingLine(QWidget):
         for fx in (0.06, 0.94):
             self._clip(p, w * fx, line_y)
 
-        for i in range(self.count):
-            x = start + i * (strip_w + gap)
-            self._strip(p, x, line_y + 9, strip_w, strip_h, i)
-            self._clip(p, x + strip_w * 0.28, line_y)
-            self._clip(p, x + strip_w * 0.72, line_y)
+        x, base = start, 0
+        for k, sw in zip(strips, widths):
+            self._strip(p, x, line_y + 9, u, base, k)
+            if k > 1:                  # a clip at each end of a strip, as a strip has
+                self._clip(p, x + sw * 0.28, line_y)
+                self._clip(p, x + sw * 0.72, line_y)
+            x += sw + gap
+            base += k
         p.end()
 
     def _clip(self, p: QPainter, x: float, y: float):
@@ -132,13 +167,13 @@ class DryingLine(QWidget):
     def set_picture(self, frame_no: int, where) -> None:
         """A developed frame, to hang on the line in its own place.
 
-        Three strips of four, so frame 1 is the first frame of the first strip. Read
-        scaled: a Full size print is 21 megapixels and decoding one whole to draw it
-        sixty pixels wide would stall the window.
+        One slot a frame, so frame 1 is the first frame of the first strip. Read scaled:
+        a Full size print is 21 megapixels and decoding one whole to draw it sixty pixels
+        wide would stall the window.
         """
         slot = int(frame_no) - 1
-        if slot < 0 or slot >= self.count * 4 or slot in self._pics:
-            return                          # the line holds twelve; the rest is not read
+        if slot < 0 or slot >= self._slots or slot in self._pics:
+            return                          # the line holds this roll; the rest is not read
         reader = QImageReader(str(where))
         reader.setAutoTransform(True)
         size = reader.size()
@@ -156,20 +191,28 @@ class DryingLine(QWidget):
         self._pics.clear()
         self.update()
 
-    def _strip(self, p: QPainter, x: float, y: float, w: float, h: float, seed: int):
+    def _strip(self, p: QPainter, x: float, y: float, u: float, base: int, k: int):
+        """One strip, k frames long, a frame being u wide.
+
+        A frame is u wide and u/1.35 high -- the shape it has always had -- and the strip
+        is the frame plus its perforations, so a long roll's strips are small rather than
+        cut off.
+        """
+        fgap = u * 0.08
+        w = k * u + (k - 1) * fgap
+        cell = u / 1.35
+        hole = cell * 0.1615
+        h = cell + 2 * hole * 1.9
+
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.SURFACE))
         p.drawRect(QRectF(x, y, w, h))
 
-        hole = h * 0.10
-        window = QRectF(x, y + hole * 1.9, w, h - hole * 3.8)
-        frames = 4
-        fgap = 4.0
-        fw = (window.width() - fgap) / frames - fgap
-        for i in range(frames):
-            r = QRectF(window.left() + fgap + i * (fw + fgap), window.top(), fw, window.height())
+        window = QRectF(x, y + hole * 1.9, w, cell)
+        for i in range(k):
+            r = QRectF(window.left() + i * (u + fgap), window.top(), u, cell)
             g = QLinearGradient(r.topLeft(), r.bottomLeft())
-            g.setColorAt(0.0, QColor(theme.SAFELIGHT).lighter(100 + ((seed * 3 + i * 5) % 4) * 7))
+            g.setColorAt(0.0, QColor(theme.SAFELIGHT).lighter(100 + ((base * 3 + i * 5) % 4) * 7))
             g.setColorAt(0.62, QColor(theme.SAFELIGHT_DEEP))
             g.setColorAt(1.0, QColor(theme.SAFELIGHT_DEEP))
             p.fillRect(r, g)
@@ -181,7 +224,7 @@ class DryingLine(QWidget):
             p.drawRect(r)
 
             # and once that frame has been developed, it hangs here, drying
-            picture = self._pics.get(seed * frames + i)
+            picture = self._pics.get(base + i)
             if picture is not None:
                 scale = min(r.width() / picture.width(), r.height() / picture.height())
                 dw, dh = picture.width() * scale, picture.height() * scale
@@ -192,12 +235,13 @@ class DryingLine(QWidget):
         # the perforations
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.HAIRLINE_STRONG))
-        nh = max(5, int(w // 20))
-        step = w / nh
+        step = u * 0.2667
+        nh = max(k * 3, int(w / step))
+        hole_w = min(6.0, step * 0.6)
         for i in range(nh):
-            hx = x + i * step + (step - 6) / 2
-            p.drawRect(QRectF(hx, y + hole * 0.5, 6, hole))
-            p.drawRect(QRectF(hx, y + h - hole * 1.5, 6, hole))
+            hx = x + i * (w - hole_w) / nh
+            p.drawRect(QRectF(hx, y + hole * 0.5, hole_w, hole))
+            p.drawRect(QRectF(hx, y + h - hole * 1.5, hole_w, hole))
 
 
 # --- the tray -------------------------------------------------------------
@@ -608,7 +652,7 @@ class DevelopingScreen(QWidget):
         root.setContentsMargins(30, 18, 30, 18)
         root.setSpacing(0)
 
-        self.drying = DryingLine(count=3)
+        self.drying = DryingLine()          # the roll tells it how long to be
         root.addWidget(self.drying)
         root.addSpacing(24)
 
@@ -774,6 +818,8 @@ class DevelopingScreen(QWidget):
         self._workers = 0
         self._drying_roll = None        # no roll has reported yet: the first one clears
         self.tray.set_photo(None)
+        self.drying.set_frames(int(getattr(self._rolls[0], "frames", 0) or 0)
+                               if self._rolls else 0)
         self.drying.clear()
         if self._rolls:
             self._set_place(self._rolls[0], 0)
@@ -811,6 +857,8 @@ class DevelopingScreen(QWidget):
             self._elapsed = state["elapsed"]
         if "roll_index" in state and state["roll_index"] != getattr(self, "_drying_roll", None):
             self._drying_roll = state["roll_index"]
+            # the line is the roll's own length: one slot a frame, and no fixed twelve
+            self.drying.set_frames(state.get("frames_in_roll") or 0)
             self.drying.clear()                  # another roll on the line, nothing dry
             self.tray.set_photo(None)            # nor the last film's print in the tray
         if state.get("picture"):
@@ -864,6 +912,10 @@ class DevelopingScreen(QWidget):
         except Exception:  # noqa: BLE001 — a preview must not fall over
             self._workers = 4
         roll = rolls[0]
+        # the line is the roll's own length: the demo is a roll of nine, so the line is
+        # nine slots, not the fixed twelve it used to be whatever the roll was
+        self.drying.set_frames(int(getattr(roll, "frames", 0) or 0))
+        self.drying.clear()
         self.roll_cap.setText(roll.caption)
         self.film.setText(roll.stock.name)
         self._set_place(roll, self._frame_no)
