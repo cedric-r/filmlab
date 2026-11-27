@@ -47,23 +47,25 @@ PHOTOGRAPHS = VERIFY / "darkrooms"
 #: Taken 2026-11-26, at the desktop's scanner key, and **deliberately** not
 #: re-taken since: the row-block refactor of `_finish` had to leave every one of
 #: them alone, and it did.
-# The pins were retaken on 2026-11-27, once, when Darkrooms' soften went in: the stage
-# exists to alter the print -- it takes one to three pixel energy that mfilm never took --
-# so every size that goes through `_apply` moved and was re-pinned deliberately. SMALL did
-# not move and must not: the 720x480 print is `_picture_screen`, the camera's own screen
-# path, which is the one size where filmlab follows mfilm by decision.
+# The soften went in on 2026-11-27 and came out again the same day, by decision: keep
+# Darkrooms' numbers, apply no softening, and do not manufacture coarse grain to make up the
+# difference. So every pin that the stage moved has gone back to exactly the value it had
+# before the stage existed -- which is the proof that nothing else moved with it, and a
+# stronger statement than a fresh retake would make. SMALL never moved and must not: the
+# 720x480 print is `_picture_screen`, the camera's own screen path, which does not go through
+# `_apply`. If a future change moves SMALL, the change is in the wrong place.
 
 PRINTS = {
     ("SAMPLE.CR2", "portra400", "SMALL"): "8528f08d15c5de83",
-    ("SAMPLE.CR2", "portra400", "MEDIUM"): "f49b7dc677841f2b",
-    ("SAMPLE.CR2", "portra400", "LARGE"): "48ca28f4750e0aa1",
-    ("SAMPLE.CR2", "portra400", "FULL"): "980296ec3b5fe4a7",
-    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "4c0778e099e5d8d5",
-    ("IMG_7794.CR2", "cinestill800t", "FULL"): "7d161b535a91d900",
+    ("SAMPLE.CR2", "portra400", "MEDIUM"): "a8e7d338f195ffb1",
+    ("SAMPLE.CR2", "portra400", "LARGE"): "59b2b780bcba9213",
+    ("SAMPLE.CR2", "portra400", "FULL"): "4ef30a4c39630e3d",
+    ("IMG_7794.CR2", "cinestill800t", "LARGE"): "491cffe59c8162ed",
+    ("IMG_7794.CR2", "cinestill800t", "FULL"): "6f0516feb00a1722",
     #: the same roll, the same body, the same film, and the only portrait frame here:
     #: without it the one-to-one path's transpose and flips are never exercised
-    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "b5b23897f1f403f7",
-    ("IMG_7796.CR2", "cinestill800t", "FULL"): "4dc0f8dbf128625f",
+    ("IMG_7796.CR2", "cinestill800t", "LARGE"): "024f1bf0ffe9ae96",
+    ("IMG_7796.CR2", "cinestill800t", "FULL"): "ca0280c96b739cae",
 }
 
 

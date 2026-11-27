@@ -291,8 +291,18 @@ GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 #: the measurement is on the gamma-encoded print, where the same filter reads smaller.
 #:
 #: FILMLAB_SOFTEN_SIGMA moves it, so that the fit can sweep it without editing this file.
-#: That hook comes out when the fit ends.
-SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "1.15"))
+#:
+#: OFF BY DECISION, 2026-11-27. Cedric's call, and the smaller one: keep Darkrooms' numbers,
+#: do not apply its softening, and do NOT manufacture coarse grain to make up the difference.
+#: DxO does not soften either, and the sharper fine end is the result people pay it for, so
+#: this drops the one fitted number in the port and the engine goes back to being mfilm's
+#: arithmetic throughout. The coarseness is deliberately not forced: mfilm's grain is what it
+#: is and inventing 10-40 px structure it has not got would be a fit, not a transcription.
+#: The cost is on the record: the fitted 1.15 took the 1-3 px band from 1.9 to 1.1 times
+#: Darkrooms' and the colour match from 1.015 to 0.935 dE2000 on roll 107. At nought
+#: `soften()` returns its input untouched, so the print is byte-identical to what it was
+#: before the stage existed -- which the print check proves by asking for its old pins back.
+SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "0.0"))
 
 
 def gaussian_taps(sigma: float) -> np.ndarray:
