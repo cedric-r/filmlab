@@ -498,7 +498,10 @@ class LightsScreen(QWidget):
         self._select(min(self._current, len(self.rolls) - 1) if self.rolls else 0)
 
     def _refresh_caption(self):
-        prints = sum(r.frames for r in self.rolls)
+        # how many prints there are, not how many exposures the roll holds: a
+        # folder with two of a roll's ten developed says two
+        prints = sum(len((self._prints.get(r.folder) or {}).get("paths") or ())
+                     for r in self.rolls)
         seconds = (self._elapsed if self._elapsed is not None
                    else round(prints * DEMO_SECONDS_PER_PRINT))
         self.caption.setText(f"{_plural(prints, 'print')} in {_clock(seconds)}"

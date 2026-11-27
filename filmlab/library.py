@@ -159,13 +159,61 @@ def printed_under(prints: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
+def raw_frames(roll: Roll) -> dict[int, Path]:
+    """The roll's own RAWs by frame number, for drawing before it is developed.
+
+    The camera's record names the file each exposure went into, and that is the only
+    honest way to place a frame when part of the roll is on disk: two frames out of ten
+    are not frames one and two (IMG_7796 is frame 3 of roll 096, not frame 2). With no
+    record to go by, the folder in name order is the best that can be said, which is
+    what a roll's own numbers do anyway.
+    """
+    from .preview import RAW_SUFFIXES
+
+    folder = getattr(roll, "raws", "")
+    if not folder:
+        return {}
+    folder = Path(folder)
+
+    out: dict[int, Path] = {}
+    for exposure in getattr(getattr(roll, "record", None), "frames", None) or []:
+        number = int(getattr(exposure, "n", 0) or 0)
+        name = str(getattr(exposure, "file", "") or "")
+        if number and name:
+            path = folder / name
+            if path.is_file():
+                out[number] = path
+    if out:
+        return out
+
+    try:
+        listed = sorted(p for p in folder.iterdir()
+                        if p.is_file() and p.suffix.lower() in RAW_SUFFIXES)
+    except OSError:
+        return {}
+    return {i: p for i, p in enumerate(listed, 1)}
+
+
 def pictures(roll: Roll, prints: dict[str, dict]) -> list[Path]:
-    """A roll's prints, in the frames' own order, for a strip to draw in place."""
+    """One picture a frame, for a strip to draw in place -- print, or the RAW itself.
+
+    A frame keeps the picture the camera put inside it until its print exists, so a
+    folder shows what is in it the moment it is opened rather than a row of empty
+    frames, and each frame is replaced by the print as its roll is developed. The
+    entries are in frame order and a frame with neither is None, which is the empty
+    gradient a strip already knows how to draw.
+    """
+    frames = int(getattr(roll, "frames", 0) or 0)
     entry = prints.get(roll.folder)
-    if not entry:
-        return []
-    ordered = sorted(entry["paths"], key=lambda p: (_frame_number(p), p.name))
-    return ordered[: roll.frames] if roll.frames else ordered
+    printed: list[Path] = []
+    if entry:
+        printed = sorted(entry["paths"], key=lambda p: (_frame_number(p), p.name))
+        printed = printed[:frames] if frames else printed
+    by_number = {_frame_number(p): p for p in printed}
+    raws = raw_frames(roll)
+
+    count = frames or max([len(printed)] + list(raws) + [0])
+    return [by_number.get(i) or raws.get(i) for i in range(1, count + 1)]
 
 
 def elapsed(prints: dict[str, dict]) -> int | None:

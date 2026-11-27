@@ -24,11 +24,25 @@ PAPER = QColor("#e9e4d8")
 
 
 def _as_pixmap(item) -> QPixmap | None:
-    """A QPixmap from a QPixmap or a path, or None if there is nothing to draw."""
+    """A QPixmap from a QPixmap or a path, or None if there is nothing to draw.
+
+    A frame that has not been developed yet is handed over as its RAW file, which Qt
+    cannot open, so a RAW is asked for the preview the camera left inside it -- and it is
+    *asked for*, not read: the reading happens on a background thread, because one CR2
+    costs a third of a second and a roll can be 36 of them. Until a picture arrives this
+    returns None and the frame keeps its gradient. See filmlab/preview.py.
+    """
     if item is None:
         return None
     if isinstance(item, QPixmap):
         return item if not item.isNull() else None
+    from ..preview import is_raw, thumb, warm
+
+    # a RAW is asked for its preview and never handed to Qt, which would try to open
+    # it as a TIFF, fail, and say so on every repaint
+    if is_raw(item):
+        warm([item])        # read it in the background if it is not cached yet
+        return thumb(item)  # what is ready now; `ready` brings the rest in
     pm = QPixmap(str(item))
     return None if pm.isNull() else pm
 
@@ -62,13 +76,26 @@ class FilmStrip(QWidget):
         self.mono = mono
         self.paper = paper
         self.pictures: list = []
+        self._items: list = []
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # a frame's own preview is read off the GUI thread; repaint as each one lands
+        from ..preview import loader
+
+        loader().ready.connect(self._pictures_ready)
         self.set_pictures(pictures)
 
     def set_pictures(self, pictures: list | None) -> None:
         """One entry a frame, in order; an entry may be None for a frame with no print."""
-        self.pictures = [_as_pixmap(x) for x in (pictures or [])]
+        self._items = list(pictures or [])
+        self._remap()
+
+    def _pictures_ready(self) -> None:
+        """A preview the background thread has finished reading: draw it now."""
+        self._remap()
+
+    def _remap(self) -> None:
+        self.pictures = [_as_pixmap(x) for x in self._items]
         self.update()
 
     def has_pictures(self) -> bool:

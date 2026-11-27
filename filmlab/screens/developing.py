@@ -262,19 +262,29 @@ class Tray(QWidget):
 
 
 class Clock(QWidget):
-    """The elapsed clock: a dial of ticks, a needle, and the time in the middle."""
+    """The dial of the run: a needle that steps round a frame at a time, and the time.
+
+    The hand counts pictures, not seconds. A hand driven by the clock crept round while
+    the frames came in bursts and said nothing about how much of the roll was done, which
+    is the only thing being asked of it; the time has the middle, where it can be read as
+    a number.
+    """
 
     def __init__(self, size: int = 136, parent=None):
         super().__init__(parent)
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self._developed = 0
+        self._total = 0
         self._elapsed = 0
         self._fraction = 0.0
 
-    def set_time(self, elapsed: int, left: int = 0):
+    def set_progress(self, developed: int, total: int, elapsed: int = 0):
+        """One step of the needle for each frame developed; the middle holds the time."""
+        self._developed = max(0, int(developed))
+        self._total = max(0, int(total))
+        self._fraction = (self._developed / self._total) if self._total else 0.0
         self._elapsed = max(0, int(elapsed))
-        whole = self._elapsed + max(0, int(left))
-        self._fraction = (self._elapsed / whole) if whole else 0.0
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
@@ -295,7 +305,8 @@ class Clock(QWidget):
             p.drawLine(QPointF(cx + radius * math.cos(angle), cy + radius * math.sin(angle)),
                        QPointF(cx + inner * math.cos(angle), cy + inner * math.sin(angle)))
 
-        # the needle, from the middle out to the elapsed fraction
+        # the needle: one step for each frame developed, so it reads as how far
+        # round the roll the run has got, and it does not move between frames
         ang = 2 * math.pi * self._fraction - math.pi / 2
         tip = QPointF(cx + radius * 0.80 * math.cos(ang), cy + radius * 0.80 * math.sin(ang))
         pen = QPen(QColor(theme.SAFELIGHT_BRIGHT), 2.4)
@@ -662,7 +673,7 @@ class DevelopingScreen(QWidget):
         # there is nothing honest to say about how long the rest will take
         self.v_left.setText("—" if self._left is None else _clock(self._left))
         self.v_workers.setText(str(self._workers))
-        self.clock.set_time(self._elapsed, self._left or 0)
+        self.clock.set_progress(self._developed, self._total, self._elapsed)
 
     def _tick(self) -> None:
         """One second of the run, whatever the frames are doing."""
