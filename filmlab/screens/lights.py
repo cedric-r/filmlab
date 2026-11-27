@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,
                                QWidget)
 
 from .. import theme
+import sys
+
 from ..library import printed_under
 from ..model import Roll, short_name
 from ..rolls import MONTHS
@@ -268,9 +270,13 @@ class ContactSheet(QWidget):
         self._caption = ""
         self._frames = 0
         self._pixmap: QPixmap | None = None
+        self._note = ""            # what the empty composition says, if it is drawn
 
-    def set_roll(self, roll: Roll | None, pixmap: QPixmap | None = None):
+    def set_roll(self, roll: Roll | None, pixmap: QPixmap | None = None,
+                 note: str = "") -> None:
+        """The roll, its sheet if there is one, and what to say if there is not."""
         self._pixmap = pixmap
+        self._note = note or ""
         if roll is None:
             self._caption, self._frames = "", 0
         else:
@@ -356,6 +362,18 @@ class ContactSheet(QWidget):
             self._sprockets(p, x0, ry + hole + unit, band, hole)
             for c in range(cols):
                 self._frame(p, QRectF(x0 + c * (fw + gap), ry + hole, fw, unit))
+
+        # and why the frames are empty, on the paper's own foot. Without this an
+        # undeveloped roll and a sheet that failed to be made look the same.
+        if self._note:
+            p.setPen(QColor(theme.GROUND))
+            font = theme.font(9, 500)
+            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
+            p.setFont(font)
+            p.drawText(QRectF(ox + hpad * unit, film.bottom() + 0.06 * unit,
+                              sw - 2 * hpad * unit, (vbot - 0.12) * unit),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       self._note)
 
     def _sprockets(self, p: QPainter, x0: float, y: float, width: float, hole: float):
         hw = hole * 1.4
@@ -501,7 +519,16 @@ class LightsScreen(QWidget):
         self._build_rows()
         self._build_chips()
         self._refresh_caption()
-        self._select(min(self._current, len(self.rolls) - 1) if self.rolls else 0)
+        # Open on a roll that has prints, when any of them has: a list whose first roll was
+        # never developed opened on that roll, so the screen showed an empty sheet under a
+        # caption counting the prints it was not showing. His choice wins when it has prints.
+        opening = self._current
+        if not (0 <= opening < len(self.rolls) and self._count_for(self.rolls[opening])):
+            for i, roll in enumerate(self.rolls):
+                if self._count_for(roll):
+                    opening = i
+                    break
+        self._select(min(opening, len(self.rolls) - 1) if self.rolls else 0)
 
     def _entry_for(self, roll: Roll) -> dict | None:
         """This roll's prints, whatever its print folder happens to be called.
@@ -568,7 +595,14 @@ class LightsScreen(QWidget):
         index = max(0, min(index, len(self.rolls) - 1))
         self._current = index
         roll = self.rolls[index]
-        self.sheet.set_roll(roll, self._sheet_pixmap(roll))
+        pixmap = self._sheet_pixmap(roll)
+        if pixmap is not None:
+            note = ""
+        elif self._count_for(roll):
+            note = "no contact sheet could be made from these prints"
+        else:
+            note = "nothing developed yet · this roll has not been printed"
+        self.sheet.set_roll(roll, pixmap, note)
         for i, row in enumerate(self._rows):
             row.set_current(i == index)
         for i, chip in enumerate(self._chips):
@@ -605,8 +639,13 @@ class LightsScreen(QWidget):
                                         exposures=roll.total)
                 contact_sheet([Path(x) for x in paths], record, film, out)
                 sheet = out
-            except Exception:  # no prints worth showing beats a screen that dies
+            except Exception as exc:  # no prints worth showing beats a screen that dies
+                # but never silently: a sheet that could not be made used to be
+                # indistinguishable from a roll that has nothing to show
                 sheet = None
+                if sys.stderr is not None:
+                    print(f"filmlab: no contact sheet for {roll.folder}: "
+                          f"{type(exc).__name__}: {exc}", file=sys.stderr)
         if sheet:
             pixmap = QPixmap(str(sheet))
             if not pixmap.isNull():

@@ -186,7 +186,16 @@ class MainWindow(QMainWindow):
         self._developed = list(rolls)          # what lights on is about afterwards
         # remembered, because the run writes there and the screens read the folder that
         # was opened: prints written anywhere else were invisible to both
-        self._out = str(settings.get("out") or "")
+        where = str(settings.get("out") or "")
+        self._out = where
+        # and every folder this session has written to, not only the last: a roll developed
+        # in an earlier run into a different folder was listed with nought prints beside a
+        # caption that counted the rest
+        outs = getattr(self, "_outs", None)
+        if outs is None:
+            outs = self._outs = []
+        if where and where not in outs:
+            outs.append(where)
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
         self.developing.start(rolls, settings)
         self.go("developing")
@@ -227,17 +236,21 @@ class MainWindow(QMainWindow):
         that was opened -- his prints went to `Downloads` while the card was open. Only
         the folders this run wrote are read, so nothing else comes with them.
         """
-        where = getattr(self, "_out", "")
-        if not where:
+        places = [w for w in getattr(self, "_outs", []) if w]
+        if not places:
+            where = getattr(self, "_out", "")
+            places = [where] if where else []
+        if not places:
             return prints
         out = dict(prints)
         for roll in getattr(self, "_developed", []):
-            folder = Path(where) / roll.folder
-            try:
-                for name, entry in read_prints(folder).items():
-                    out.setdefault(name, entry)
-            except OSError:
-                continue
+            for where in places:
+                folder = Path(where) / roll.folder
+                try:
+                    for name, entry in read_prints(folder).items():
+                        out.setdefault(name, entry)
+                except OSError:
+                    continue
         return out
 
     # -- routing ----------------------------------------------------------
