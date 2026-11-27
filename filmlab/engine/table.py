@@ -157,6 +157,18 @@ class Table:
         np.right_shift(acc, 8, out=acc)
         return acc.astype(np.float32)
 
+#: The 68 tables the card ships, carried inside this package: what the engine develops
+#: with when a folder brings no card of its own. They are mfilm's own release asset
+#: (`M-Film-0.2.4-tables.zip`), GPL-2.0 like the rest of this, and `Shipment` refuses any
+#: whose film look hash does not match.
+SHIPPED = Path(__file__).resolve().parent.parent / "tables"
+
+
+def shipped_or_none() -> Path | None:
+    """The shipped tables, if this installation carries them."""
+    return SHIPPED if SHIPPED.is_dir() and any(SHIPPED.glob("*.LUT")) else None
+
+
 class Shipment:
     """The tables as the card ships them: `LOOKnn.LUT`, by film key.
 

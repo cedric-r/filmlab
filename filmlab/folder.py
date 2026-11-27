@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .engine import Shipment, load_stocks
+from .engine.table import shipped_or_none
 from .engine.develop import SIZE_NAMES, SCAN_KEY, SCAN_KEY_DARKROOMS, Develop, Size, size_of
 from .engine.frame import Frame
 from .rolls import MONTHS, Exposure, Roll, find_rolls, loose
@@ -372,14 +373,17 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
         return 0
     rolls = find_rolls(folder)
     spread = loose(folder, rolls)
-    tables = tables_for(folder, tables)
+    own = tables_for(folder, tables)
+    tables = own or shipped_or_none()
     size = size_of(size)
     if tables:
         shipment = Shipment(tables)
-        print(f"  the card's own tables: {len(shipment)} in {tables}")
+        print(f"  {len(shipment)} tables in {tables}"
+              + ("  (the card's own)" if own else
+                 "  (the 68 filmlab ships: this folder has no card)"))
     else:
         shipment = None
-        print("  no card's tables here, so each film is mixed from its look")
+        print("  no tables anywhere, so each film is mixed from its look")
 
     def table_for(look):
         if shipment is None:

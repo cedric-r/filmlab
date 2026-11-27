@@ -350,6 +350,7 @@ class _Developer(QThread):
 
     def _develop(self):
         from ..engine.develop import SCAN_KEY, SCAN_KEY_DARKROOMS, Size, size_of
+        from ..engine.table import shipped_or_none
         from ..folder import develop_one, worker_count
 
         s = self.settings
@@ -362,7 +363,7 @@ class _Developer(QThread):
         key = str(s.get("key") or "darkrooms").lower()
         ev = float(s.get("ev", 0.0) or 0.0)
         scan_key = SCAN_KEY if key.startswith("mfilm") else SCAN_KEY_DARKROOMS
-        tables = s.get("tables")
+        tables = s.get("tables") or shipped_or_none()
         out_parent = Path(s.get("out") or ".")
         # the run's own job count if it was given one, else what the machine has
         jobs = int(s["jobs"]) if s.get("jobs") else worker_count(size)

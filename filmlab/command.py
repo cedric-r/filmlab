@@ -20,7 +20,8 @@ import sys
 import time
 from pathlib import Path
 
-from .engine import Shipment, load_stocks
+from .engine import Shipment
+from .engine.table import shipped_or_none, load_stocks
 from .engine.develop import (SCAN_KEY, SCAN_KEY_DARKROOMS, SIZE_BIN,  # noqa: F401
                              SIZE_NAMES, Develop, size_of)
 from .engine.frame import Frame
@@ -66,15 +67,19 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
     t0 = time.perf_counter()
     frame = Frame(photo)
     table = None
+    own = tables
+    tables = tables or shipped_or_none()
     if tables:
         shipment = Shipment(tables)
         table = shipment.of(look)
-        print(f"  {len(shipment)} tables in {tables}; "
+        print(f"  {len(shipment)} tables in {tables}"
+              + ("  (the card's own)" if own else "  (the 68 filmlab ships)")
+              + f"; "
               + (f"the card's own for {look.name}"
                  if look.key in shipment else
                  f"none for {look.name}, so mixed from its look"))
     else:
-        print(f"  no --tables, so {look.name} is mixed from its look")
+        print(f"  no tables anywhere, so {look.name} is mixed from its look")
 
     dev = Develop(frame, look, table, scan_key=scan_key)
     w, h = dev.print_size(size)
