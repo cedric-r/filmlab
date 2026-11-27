@@ -350,7 +350,7 @@ class _Developer(QThread):
 
     def _develop(self):
         from ..engine.develop import SCAN_KEY, SCAN_KEY_DARKROOMS, size_of
-        from ..folder import develop_roll, output_folder, worker_count
+        from ..folder import develop_one, worker_count
 
         s = self.settings
         size = size_of(s.get("size") or "full")
@@ -359,7 +359,8 @@ class _Developer(QThread):
         scan_key = SCAN_KEY if key.startswith("mfilm") else SCAN_KEY_DARKROOMS
         tables = s.get("tables")
         out_parent = Path(s.get("out") or ".")
-        jobs = worker_count(size)
+        # the run's own job count if it was given one, else what the machine has
+        jobs = int(s["jobs"]) if s.get("jobs") else worker_count(size)
 
         total = sum(int(getattr(r, "frames", 0) or 0) for r in self.rolls)
         began = time.monotonic()
@@ -377,20 +378,22 @@ class _Developer(QThread):
 
             look = self._look(roll, s.get("films") or {})
             raws = self._raws(roll, s)
-            raw_roll = roll if isinstance(getattr(roll, "frames", None), list) else None
+            # a roll on screen carries the camera's own record, and the record is
+            # what names every frame; with no record there is nothing to develop
+            raw_roll = getattr(roll, "record", None)
+            if not isinstance(getattr(raw_roll, "frames", None), list):
+                raw_roll = roll if isinstance(getattr(roll, "frames", None), list) else None
 
             if look is not None and raws is not None and raw_roll is not None:
-                into = output_folder(raw_roll,
-                                     getattr(look, "short", None) or look.name.replace(" ", ""),
-                                     out_parent)
-
                 def on_frame(_roll, _exposure, _path, n, _of, _cached, base=done, at=began):
                     if self._stop:
                         raise _Stopped
                     self._emit(base + n, n, total, at)
 
-                develop_roll(raw_roll, look, raws, into, size=size, tables=tables,
-                             scan_key=scan_key, quality=quality, on_frame=on_frame, jobs=jobs)
+                develop_one(raw_roll, look, raws, out=out_parent, size=size,
+                            tables=tables, scan_key=scan_key, quality=quality,
+                            on_frame=on_frame, jobs=jobs,
+                            stop=lambda: self._stop)
                 done += frames
             else:
                 # A roll we cannot walk frame by frame — no raw folder, or nothing
@@ -453,12 +456,14 @@ class DevelopingScreen(QWidget):
     """The safelight, the drying line, the step readout and the parallel develop."""
 
     back = Signal()
+    finished = Signal(bool)     # a run has ended: True if it ran the whole way
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._rolls: list = []
         self._settings: dict = {}
         self._thread: _Developer | None = None
+        self._finished = False
         self._rolls_total = 0
         self._roll_index = 0
         self._total = 0
@@ -657,6 +662,7 @@ class DevelopingScreen(QWidget):
         self._frame_no = 0
         self._elapsed = 0
         self._left = 0
+        self._finished = False
         self._set_step(0)
         self._set_counters()
         self._thread = _Developer(self._rolls, self._settings)
@@ -691,15 +697,22 @@ class DevelopingScreen(QWidget):
             self._elapsed = state["elapsed"]
         if "left" in state:
             self._left = state["left"]
+        if state.get("finished"):
+            self._finished = state["finished"]
         if self._rolls:
             self._set_place(self._rolls[self._roll_index], self._frame_no)
         self._set_step(state.get("step", self._step))
         self._set_counters()
 
     def _on_done(self):
-        self._developed = self._total
-        self._left = 0
+        if self._finished:
+            # it ran the whole way, so the counters are the run's own last word.
+            # A run that was stopped keeps whatever it reached rather than
+            # claiming frames it never wrote.
+            self._developed = self._total
+            self._left = 0
         self._set_counters()
+        self.finished.emit(bool(self._finished))
 
     # -- the preview ------------------------------------------------------
 

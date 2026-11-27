@@ -211,6 +211,8 @@ def scan(root, dest: str | None = None) -> tuple[Source, list[Roll], dict[str, d
             total=record.exposures,
             raw_bytes=raw,
             developed=entry is not None,
+            record=record,
+            raws=str(record.where.parent) if record.where is not None else "",
             badge="Developed" if entry else ("In the camera" if not record.rewound
                                              else "No roll log"),
         ))

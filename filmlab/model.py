@@ -50,6 +50,8 @@ class Roll:
     loose: bool = False         # frames with no roll log beside them
     selected: bool = False
     developed: bool = False     # its prints are already on disk
+    record: object = None       # the camera's own record of it, which names its frames
+    raws: str = ""              # the folder the RAW files are in
 
     @property
     def caption(self) -> str:

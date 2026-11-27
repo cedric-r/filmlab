@@ -121,9 +121,11 @@ class MainWindow(QMainWindow):
         self.connect.open_folder.connect(self.choose_folder)
         self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
+        self.developing.finished.connect(self._after_develop)
         self.lights.back.connect(lambda: self.go("rolls"))
 
         self.demo = demo
+        self.source: Source | None = None
         if folder:
             self.open_source(folder)
         elif demo:
@@ -140,6 +142,7 @@ class MainWindow(QMainWindow):
 
     def _load(self, source: Source, rolls: list[Roll],
               prints: dict | None = None, seconds: int | None = None):
+        self.source = source
         self.header.set_source(source.label)
         self.rolls.show_rolls(source, rolls, prints)
         self.lights.show_lights(rolls, prints or {}, seconds)
@@ -164,9 +167,35 @@ class MainWindow(QMainWindow):
             self.open_source(root)
 
     def _develop(self, rolls: list[Roll], settings: dict | None = None):
+        settings = dict(settings or {})
+        if not settings.get("out") and self.source is not None:
+            settings["out"] = self.source.dest          # where the prints are to go
         self.header.set_state(f"DEVELOPING {sum(r.frames for r in rolls)}")
-        self.developing.start(rolls, settings or {})
+        self.developing.start(rolls, settings)
         self.go("developing")
+
+    def _after_develop(self, completed: bool) -> None:
+        """A run has ended. Read the folder again: whatever landed is on disk.
+
+        A run that was stopped has prints all the same, and they are the ones the
+        screens should show, so both roads come through here.
+        """
+        self.reread()
+        self.header.set_state("" if completed else "STOPPED")
+        if completed:
+            self.go("lights")
+
+    def reread(self) -> None:
+        """The source again, without moving off the screen being looked at."""
+        if self.source is None:
+            return
+        try:
+            source, rolls, prints = scan(self.source.path, self.source.dest)
+        except OSError:
+            return
+        self.source = source
+        self.rolls.show_rolls(source, rolls, prints)
+        self.lights.show_lights(rolls, prints, printed_seconds(prints))
 
     # -- routing ----------------------------------------------------------
 

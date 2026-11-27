@@ -16,7 +16,7 @@ import datetime as dt
 import json
 import multiprocessing as mp
 import os
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -196,7 +196,8 @@ def contact_sheet(paths: list[Path], roll: Roll, film_name: str, out: Path,
 
 def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, tables=None,
                  scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
-                 on_frame=None, overwrite: bool = False, jobs: int | None = None) -> list[Path]:
+                 on_frame=None, overwrite: bool = False, jobs: int | None = None,
+                 stop=None) -> list[Path]:
     """Every frame the record names, into `into`, named as the record numbers it.
 
     Frames do not depend on each other, so with `jobs` above one they go round a
@@ -204,6 +205,10 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
     each lands. `on_frame` is called in the parent either way, with the frame and
     its place, so a window can show a roll going through without knowing which
     road it took.
+
+    `stop` is a callable saying whether to abandon the rest. A frame already being
+    developed is never interrupted -- no worker is killed -- so at most one frame
+    per worker still lands after a stop, and whatever lands stays on disk.
     """
     from PIL import Image
 
@@ -240,20 +245,45 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
         except RuntimeError:
             pass
         print(f"    {len(todo)} frame(s), {jobs} at a time")
+        seen = 0
         with ProcessPoolExecutor(max_workers=jobs, initializer=_worker_init,
                                  initargs=(tables,)) as pool:
-            futures = [pool.submit(_worker_one, task) for task in todo]
-            seen = 0
-            for future in as_completed(futures):
-                out = future.result()
-                seen += 1
-                print(f"    {out.name}  [{seen}/{len(todo)}]")
-                if on_frame:
-                    on_frame(roll, None, out, seen, len(todo), False)
+            queue = list(todo)
+            running: dict = {}
+
+            def start_one() -> None:
+                if queue:
+                    running[pool.submit(_worker_one, queue.pop(0))] = True
+
+            # only ever as many frames in flight as there are workers, so that a
+            # run which is stopped still has something left to stop
+            for _ in range(jobs):
+                start_one()
+            while running:
+                landed, _ = wait(list(running), return_when=FIRST_COMPLETED)
+                for future in landed:
+                    running.pop(future, None)
+                    out = future.result()
+                    seen += 1
+                    print(f"    {out.name}  [{seen}/{len(todo)}]")
+                    if on_frame:
+                        on_frame(roll, None, out, seen, len(todo), False)
+                if stop is not None and stop():
+                    for future in running:
+                        future.cancel()          # the ones that have not begun
+                    running.clear()
+                    break
+                while len(running) < jobs and queue:
+                    start_one()
+            if stop is not None and stop():
+                print(f"    stopped: {len(queue)} frame(s) not started")
     else:
         shipment = Shipment(tables) if tables else None
         table = shipment.of(look) if shipment is not None else None
         for i, (raw, out, _, _, _, _) in enumerate(todo, 1):
+            if stop is not None and stop():
+                print(f"    stopped: {len(todo) - i + 1} frame(s) not started")
+                break
             frame = Frame(raw)
             rgb = Develop(frame, look, table, scan_key=scan_key).picture(size)
             Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=quality, subsampling=2)
@@ -261,6 +291,43 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
             if on_frame:
                 on_frame(roll, None, out, i, len(todo), False)
     return written
+
+
+def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL,
+                tables=None, scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
+                on_frame=None, overwrite: bool = False,
+                jobs: int | None = None, stop=None) -> list[Path]:
+    """One roll's record into a folder of its own, with the record and the sheet.
+
+    `develop_roll` writes the pictures and nothing else. A folder of prints only
+    describes itself once the `.filmlab.json` naming the roll and the contact sheet
+    are lying beside them, which is what makes those prints findable again -- by
+    this program, and by the window that has to show them. `process` does this for
+    every roll it finds; a window that develops one roll at a time needs it too.
+    """
+    if into is None:
+        into = output_folder(roll, getattr(look, "short", None) or look.name.replace(" ", ""),
+                             Path(out) if out else Path(folder).parent)
+    paths: list[Path] = []
+    try:
+        paths = develop_roll(roll, look, Path(folder), into, size=size, tables=tables,
+                             scan_key=scan_key, quality=quality, jobs=jobs,
+                             on_frame=on_frame, overwrite=overwrite, stop=stop)
+    finally:
+        # Read the folder rather than the return value, and do it whatever happened:
+        # a run cut short still leaves prints, and a folder of prints that nothing
+        # describes is a folder nothing will ever find again. `into` is a fresh
+        # name, so every picture in it belongs to this run.
+        landed = sorted(p for p in into.glob("*.jpg") if "contact" not in p.stem.lower())
+        if landed:
+            record = roll.record(look.key)
+            record["filmlab"] = {"print": SIZE_NAMES[size], "of": len(roll.frames),
+                                 "written": len(landed),
+                                 "at": dt.datetime.now().isoformat(timespec="seconds"),
+                                 "key": "darkrooms" if scan_key == SCAN_KEY_DARKROOMS else "mfilm"}
+            (into / ".filmlab.json").write_text(json.dumps(record, indent=2) + "\n")
+            contact_sheet(landed, roll, look.name, into / roll.contact_name())
+    return paths
 
 
 def process(folder, out=None, film=None, size=Size.FULL, tables=None,
@@ -304,16 +371,9 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
                              Path(out) if out else folder.parent)
         print(f"  ROLL_{roll.number}  {look.name}  {roll.loaded}  "
               f"{len(roll.frames)} frame(s) -> {into.name}")
-        paths = develop_roll(roll, look, folder, into, size=size, tables=tables,
-                             scan_key=scan_key, quality=quality, jobs=jobs,
-                             on_frame=on_frame, overwrite=overwrite)
-        if paths:
-            record = roll.record(look.key)
-            record["filmlab"] = {"print": SIZE_NAMES[size], "of": len(roll.frames),
-                                 "written": len(paths), "at": dt.datetime.now().isoformat(timespec="seconds"),
-                                 "key": "darkrooms" if scan_key == SCAN_KEY_DARKROOMS else "mfilm"}
-            (into / ".filmlab.json").write_text(json.dumps(record, indent=2) + "\n")
-            contact_sheet(paths, roll, look.name, into / roll.contact_name())
+        paths = develop_one(roll, look, folder, into, size=size, tables=tables,
+                            scan_key=scan_key, quality=quality, jobs=jobs,
+                            on_frame=on_frame, overwrite=overwrite)
         total += len(paths)
 
     if spread:

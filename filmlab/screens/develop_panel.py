@@ -525,7 +525,9 @@ class DevelopPanel(QWidget):
         """What the develop run is asked for, in the engine's own terms."""
         return {
             "out": Path(self.dest) if self.dest else None,
-            "size": size_of(self._size_key()),
+            # the panel offers Darkrooms' two sizes. Half is half the sensor each
+            # way, which is the engine's LARGE; it has no size called "half".
+            "size": size_of("full" if self._size_key() == "full" else "large"),
             "quality": int(self.quality.value()),
             "key": "darkrooms",
             "tables": Path(self.tables) if self.tables else None,
