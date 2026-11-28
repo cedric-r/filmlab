@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -94,10 +94,18 @@ class Header(QFrame):
         self.state.setText(text)
 
 
+#: the mark. The .ico first: it holds 256 down to 16, so a taskbar or a title bar picks a crisp
+#: size instead of scaling one bitmap down.
+_ASSETS = Path(__file__).resolve().parent / "assets"
+LOGO = next((p for p in (_ASSETS / "filmlab.ico", _ASSETS / "logo.png") if p.is_file()), None)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, demo: bool = False, folder: str | None = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("filmlab")
+        self.setWindowTitle("FilmLab")
+        if LOGO is not None:                # a missing asset must not stop the window opening
+            self.setWindowIcon(QIcon(str(LOGO)))
 
         root = QWidget()
         self.setCentralWidget(root)

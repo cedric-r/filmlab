@@ -18,5 +18,5 @@ build-backend = "setuptools.build_meta"
 include = ["filmlab*"]
 
 [tool.setuptools.package-data]
-filmlab = ["assets/fonts/*", "tables/*.LUT"]
+filmlab = ["assets/fonts/*", "assets/*.png", "assets/*.ico", "tables/*.LUT"]
 "filmlab.engine" = ["*.json"]
