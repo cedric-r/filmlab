@@ -58,6 +58,11 @@ def tri(v):
     return list(v) + [v[0]] * (3 - len(v))
 
 
+#: the stocks that state a softness of their own in films.py
+STATED_SOFT = {"cinestill800t": 0.8, "ektar100": 0.5, "gold200": 0.7, "hp5": 0.7,
+               "portra400": 0.7, "superia400": 0.7, "trix400": 0.6, "velvia50": 0.5}
+
+
 def look_fields(f: dict) -> dict:
     """One film's look, exactly as genfilms.look_bytes() packs it."""
     hues = [(a, b, amt, ch) for a, b, amt, ch in f.get("hues", [])[:4]]
@@ -77,6 +82,11 @@ def look_fields(f: dict) -> dict:
         "hal_tint": list(f.get("hal_tint", (1.0, 0.28, 0.06))),
         "grain": f.get("grain", 0),
         "grain_size": f.get("grain_size", 1.0),
+        # `soft` is not in the generated C, which is why it was missed for so long; the rule is
+        # filmluts.py's `film()` (0.7, and 0.5 for a slide or an xpro) and the eight stated values
+        # in films.py. See tools/soft-of-stocks.py for how the two were read.
+        "soft": STATED_SOFT.get(f.get("key"),
+                                0.5 if f.get("kind") in ("slide", "xpro") else 0.7),
         "mono": int(bool(mono)),
         "mono_mix": tri(mono or (0, 0, 0)),
     }
