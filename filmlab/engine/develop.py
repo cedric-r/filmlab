@@ -292,6 +292,13 @@ GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 #:
 #: FILMLAB_SOFTEN_SIGMA moves it, so that the fit can sweep it without editing this file.
 #:
+#: The sigma a print uses is the stock's own `soft`, scaled to the size being drawn: mfilm
+#: states it in full-res pixels, so Full uses it as written, Large (bin 2) halves it and Medium
+#: (bin 3) takes a third. mfilm's camera applies no softness at all and the 720-wide screen print
+#: is that path, so Small is not softened and its bytes are untouched by this.
+#: FILMLAB_SOFTEN_SIGMA, set to anything at or above zero, overrides the stock for a sweep.
+#:
+#: Before this, one fitted number stood in for all 68 stocks, and was switched off.
 #: OFF BY DECISION, 2026-11-27. Cedric's call, and the smaller one: keep Darkrooms' numbers,
 #: do not apply its softening, and do NOT manufacture coarse grain to make up the difference.
 #: DxO does not soften either, and the sharper fine end is the result people pay it for, so
@@ -302,7 +309,7 @@ GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 #: Darkrooms' and the colour match from 1.015 to 0.935 dE2000 on roll 107. At nought
 #: `soften()` returns its input untouched, so the print is byte-identical to what it was
 #: before the stage existed -- which the print check proves by asking for its old pins back.
-SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "0.0"))
+SOFTEN_SIGMA = float(os.environ.get("FILMLAB_SOFTEN_SIGMA", "-1.0"))
 
 
 def gaussian_taps(sigma: float) -> np.ndarray:
@@ -370,6 +377,7 @@ class Develop:
                  scan_key: float = SCAN_KEY, ev: float = 0.0):
         self.frame = frame
         self.look = look
+        self.soft_px = 0.0        # set per size in picture(); zero means no soften
         self.table = table if table is not None else Table.mixed(look)
         self.seed = (12345 + seed_frame * 7919) & 0xFFFFFFFF
         self.black16 = frame.black16
@@ -838,7 +846,10 @@ class Develop:
         size = size_of(size)
         bin = SIZE_BIN[size]
         if bin == 0:
+            # the camera's own screen print has no softening stage at all
             return self._picture_screen()
+        # mfilm's `soft` is in full-res pixels: a print 1/bin of the sensor takes 1/bin of it
+        self.soft_px = (SOFTEN_SIGMA if SOFTEN_SIGMA >= 0.0 else self.look.soft / bin)
         if bin == 1:
             lin = self._full_linear()
         else:
@@ -862,7 +873,7 @@ class Develop:
         grain -- on a print of whatever size the exposure left behind."""
         # and before any of them, Darkrooms' own stage: the light spreading through the
         # emulsion. The grain is added after this, so the grain itself is untouched.
-        lin = soften(lin)
+        lin = soften(lin, self.soft_px)
         bh, bw = lin.shape[0], lin.shape[1]
         vig_x = _vignette(bw)
         vig_y = _vignette(bh)

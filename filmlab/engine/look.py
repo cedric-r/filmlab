@@ -148,6 +148,11 @@ class Look:
     hal_tint: tuple = (1.0, 0.28, 0.06)
     grain: float = 0.0
     grain_size: float = 1.0
+    #: optical softness in full-res pixels. mfilm's `films.py` states it per stock and
+    #: `filmluts.py` derives it for the rest; the generated C struct has no such field, so it is
+    #: deliberately absent from `packed()` -- adding it there would change every look's hash and
+    #: no shipped table would match.
+    soft: float = field(default=0.0, compare=False, repr=False)
     mono: int = 0
     mono_mix: tuple = (0.0, 0.0, 0.0)
     name: str = field(default="", compare=False)
@@ -208,6 +213,7 @@ def load_stocks(path=None) -> list[Look]:
                  halation=float(s["halation"]), hal_thr=float(s["hal_thr"]),
                  hal_tint=tuple(s["hal_tint"]),
                  grain=float(s["grain"]), grain_size=float(s["grain_size"]),
+                 soft=float(s.get("soft", 0.0)),
                  mono=int(s["mono"]), mono_mix=tuple(s["mono_mix"]),
                  name=s.get("name", ""), brand=s.get("brand", ""),
                  iso=int(s.get("iso", 0)), kind=s.get("kind", "neg"),

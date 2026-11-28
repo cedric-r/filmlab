@@ -53,6 +53,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from filmlab.engine import Shipment, load_stocks                    # noqa: E402
+from filmlab.engine.table import MIXED_FROM_LOOK                      # noqa: E402
 from filmlab.engine.develop import SIZE_BIN, SIZE_NAMES, Develop, Size, size_of  # noqa: E402
 from filmlab.engine.frame import Frame                              # noqa: E402
 from filmlab.engine.measure import compare, compare_sizes           # noqa: E402
@@ -159,7 +160,7 @@ def main(argv=None) -> int:
     shipment = Shipment(VERIFY / "tables-shipped")
     dev = Develop(frame, look, shipment.of(look))
     print(f"  {frame.name}, {look.name}, "
-          f"{'the card’s table' if look.key in shipment else 'a table mixed from the look'}")
+          f"{('a table mixed from the look' if look.key in MIXED_FROM_LOOK or look.key not in shipment else 'the card’s table')}")
     print(f"  scanner key {dev.key:.4f}, {dev.ev_scanner:+.3f} EV, "
           f"film {look.ev:+.2f} EV -> mul {dev.mul}")
 

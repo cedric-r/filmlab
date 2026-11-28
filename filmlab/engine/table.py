@@ -169,13 +169,26 @@ def shipped_or_none() -> Path | None:
     return SHIPPED if SHIPPED.is_dir() and any(SHIPPED.glob("*.LUT")) else None
 
 
+#: The stocks Darkrooms develops from the plausible look rather than a `.cube`, so filmlab does
+#: too. Portra 400 is the one measured case: its baked table reads 4.685 dE2000 against Darkrooms'
+#: own print of IMG_7935 and the table mixed from its look reads 0.612, with the same per-stock
+#: softness and exposure on both sides. Four of the five stocks that can be checked keep their
+#: bake (Neopan 1600 0.997 against 3.714, T-MAX P3200 0.909 against 4.572), so this is the stock
+#: where the two references disagree rather than a fault in the bake.
+#:
+#: The price, paid deliberately: mfilm ships the baked table, so a Portra print no longer matches
+#: mfilm's own byte for byte. That is the mfilm identity given up on one stock, for the reference
+#: Cedric chose.
+MIXED_FROM_LOOK = frozenset({"portra400"})
+
+
 class Shipment:
     """The tables as the card ships them: `LOOKnn.LUT`, by film key.
 
     These are **not** the look-mixed ones. 63 of the 68 films take their colour
-    from a `.cube` baked into the table, and that is the colour the camera and
-    Darkrooms use; mixing from the look would give a different picture for all
-    of them. So this is the set the engine develops with when it is there.
+    from a `.cube` baked into the table, and that is the colour the camera uses
+    and, for all but the stocks in MIXED_FROM_LOOK, what Darkrooms uses too.
+    So this is the set the engine develops with when it is there.
 
     Every table is checked against its film's look hash on the way in, so a
     table from another build is refused rather than quietly used for a picture.
@@ -203,6 +216,11 @@ class Shipment:
 
         Mixing is not an invention -- it is what the camera does the first time
         it sees a film whose table is not on the card.
+
+        Unless the stock is one Darkrooms develops from its look rather than a `.cube`, in which
+        case we do the same, because Darkrooms is the reference. See MIXED_FROM_LOOK.
         """
+        if look.key in MIXED_FROM_LOOK:
+            return Table.mixed(look)
         table = self.by_key.get(look.key)
         return table if table is not None else Table.mixed(look)

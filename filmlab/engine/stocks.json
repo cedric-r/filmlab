@@ -75,7 +75,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "cinestill800t",
@@ -136,7 +137,8 @@
     0,
     0
    ],
-   "group": "cine"
+   "group": "cine",
+   "soft": 0.8
   },
   {
    "key": "ektar100",
@@ -197,7 +199,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.5
   },
   {
    "key": "gold200",
@@ -258,7 +261,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "superia400",
@@ -325,7 +329,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "velvia50",
@@ -392,7 +397,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "hp5",
@@ -440,7 +446,8 @@
     0.6,
     0.1
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "trix400",
@@ -488,7 +495,8 @@
     0.48,
     0.1
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.6
   },
   {
    "key": "cinestill400t",
@@ -549,7 +557,8 @@
     0,
     0
    ],
-   "group": "cine"
+   "group": "cine",
+   "soft": 0.7
   },
   {
    "key": "portra160",
@@ -597,7 +606,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra800",
@@ -645,7 +655,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra160nc",
@@ -693,7 +704,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra160vc",
@@ -741,7 +753,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra400nc",
@@ -789,7 +802,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra400vc",
@@ -837,7 +851,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "portra400uc",
@@ -885,7 +900,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "elite200",
@@ -933,7 +949,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "elite400",
@@ -981,7 +998,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "pro160c",
@@ -1029,7 +1047,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "pro400h",
@@ -1077,7 +1096,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "pro800z",
@@ -1125,7 +1145,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "reala100",
@@ -1173,7 +1194,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "superia100",
@@ -1221,7 +1243,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "superia200",
@@ -1269,7 +1292,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "superia800",
@@ -1317,7 +1341,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "superia1600",
@@ -1365,7 +1390,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "xtra800",
@@ -1413,7 +1439,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "vista200",
@@ -1461,7 +1488,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "ultra100",
@@ -1509,7 +1537,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "redscale100",
@@ -1557,7 +1586,8 @@
     0,
     0
    ],
-   "group": "colour"
+   "group": "colour",
+   "soft": 0.7
   },
   {
    "key": "velvia100",
@@ -1605,7 +1635,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "provia100f",
@@ -1653,7 +1684,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "provia400f",
@@ -1701,7 +1733,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "provia400x",
@@ -1749,7 +1782,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "astia100f",
@@ -1797,7 +1831,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "sensia100",
@@ -1845,7 +1880,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "kodachrome25",
@@ -1893,7 +1929,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "kodachrome64",
@@ -1941,7 +1978,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "kodachrome200",
@@ -1989,7 +2027,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "e100gx",
@@ -2037,7 +2076,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "e100vs",
@@ -2085,7 +2125,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "elitechrome200",
@@ -2133,7 +2174,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "elitechrome400",
@@ -2181,7 +2223,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "extracolor100",
@@ -2229,7 +2272,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "precisa100",
@@ -2277,7 +2321,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "elite100xpro",
@@ -2325,7 +2370,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "superia200xpro",
@@ -2373,7 +2419,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "xproslide200",
@@ -2421,7 +2468,8 @@
     0,
     0
    ],
-   "group": "slide"
+   "group": "slide",
+   "soft": 0.5
   },
   {
    "key": "tmax100",
@@ -2469,7 +2517,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "tmax400",
@@ -2517,7 +2566,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "tmax3200",
@@ -2565,7 +2615,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "bw400cn",
@@ -2613,7 +2664,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "hie",
@@ -2661,7 +2713,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "delta100",
@@ -2709,7 +2762,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "delta400",
@@ -2757,7 +2811,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "delta3200",
@@ -2805,7 +2860,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "fp4",
@@ -2853,7 +2909,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "panf50",
@@ -2901,7 +2958,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "hps800",
@@ -2949,7 +3007,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "xp2",
@@ -2997,7 +3056,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "acros100",
@@ -3045,7 +3105,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "neopan1600",
@@ -3093,7 +3154,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "apx25",
@@ -3141,7 +3203,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "apx100",
@@ -3189,7 +3252,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "retro80s",
@@ -3237,7 +3301,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "retro100",
@@ -3285,7 +3350,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "ortho25",
@@ -3333,7 +3399,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   },
   {
    "key": "ir400",
@@ -3381,7 +3448,8 @@
     0.59,
     0.11
    ],
-   "group": "b&w"
+   "group": "b&w",
+   "soft": 0.7
   }
  ]
 }
