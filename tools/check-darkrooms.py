@@ -186,6 +186,15 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
     failures: list[str] = []
     for size in (Size.SMALL, Size.LARGE, Size.FULL):
         suffix, who, is_ref = PRINTS[size]
+        # Darkrooms is the reference wherever it has a print of this size: at half that is the
+        # same size as our Large. mfilm is the fallback only where Darkrooms has none, because
+        # mfilm is an indication and Darkrooms is what filmlab is matched to.
+        if size in CROSS:
+            cross = where / f"IMG_{number}-{CROSS[size]}.jpg"
+            if cross.is_file():
+                suffix = CROSS[size]
+                who = f"Darkrooms, THE REFERENCE at {SIZE_NAMES[size].lower()}"
+                is_ref = True
         want_path = where / f"IMG_{number}-{suffix}.jpg"
         if not want_path.is_file():
             continue
