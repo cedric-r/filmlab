@@ -549,11 +549,10 @@ class Develop:
         """expose_lin's own gathering, then stage_glow's spreading."""
         l = (871 * lin[..., 0] + 2929 * lin[..., 1] + 296 * lin[..., 2]) >> 12
         over = np.maximum(l - self.thr, 0)
-        grid = np.zeros((GH, GW), dtype=np.int64)
-        for cy in range(GH):
-            for cx in range(GW):
-                grid[cy, cx] = over[cy * 4:(cy + 1) * 4, cx * 4:(cx + 1) * 4].sum()
-        grid >>= 4                                   # the cell's mean
+        # the cell's mean, as a reshape and a sum of the same 4 x 4 blocks: no loop over the
+        # 21,600 cells, and identical integer arithmetic -- the print check is what says so
+        blocks = over[:GH * 4, :GW * 4].reshape(GH, 4, GW, 4).sum(axis=(1, 3))
+        grid = (blocks >> 4).astype(np.int64)
         # a [1 2 1] pass each way, twice: the edge sample stands in for the one
         # off the grid, which is `x > 0 ? x - 1 : 0` in stage_glow()
         for _ in range(2):
