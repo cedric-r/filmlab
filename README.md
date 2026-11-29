@@ -60,6 +60,11 @@ frames at a time.*
 
 *Lights on. The contact sheet the run wrote, and the folder it wrote it in.*
 
+![The shelf of films](docs/screens/emulsions.png)
+
+*Sixty-eight emulsions, from Kodachrome 25 to T-MAX P3200. Every roll is developed with
+the one you give it.*
+
 ## Where the numbers come from
 
 The engine is not a look-alike fitted by eye. It is a transcription of the arithmetic of
