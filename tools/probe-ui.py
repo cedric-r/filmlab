@@ -129,10 +129,54 @@ ok(ROUTES[win.stack.currentIndex()] in ("supply", "rolls"),
    f"Back leaves the shelf for where it was opened from: {ROUTES[win.stack.currentIndex()]}")
 
 # --- the gear is gone -----------------------------------------------------
-from PySide6.QtWidgets import QPushButton                         # noqa: E402
+from PySide6.QtWidgets import QMessageBox, QPushButton            # noqa: E402
 
 gears = [b for b in win.findChildren(QPushButton) if b.text() == "⚙"]
 ok(not gears, f"the header has no gear that does nothing: {len(gears)} found")
+
+# --- nothing is drawn with nothing listening ------------------------------
+# Qt counts the receivers of a signal, given as SIGNAL() text: a checkable pill reports on
+# toggled and so is wired, a plain button must report on clicked.
+dead = []
+seen = []
+for index in range(win.stack.count()):
+    screen = win.stack.widget(index)
+    if screen is None or screen in seen:
+        continue
+    seen.append(screen)
+    for button in screen.findChildren(QPushButton):
+        # a plain button is the kind that is wired straight to its own click. A subclass
+        # reports through a signal of its own (the strips' Frames button is one), and a
+        # checkable one reports on toggled and works.
+        if type(button) is not QPushButton or button.isCheckable() or not button.text():
+            continue
+        if button.receivers("2clicked()") == 0:
+            dead.append(f"{type(screen).__name__}: {button.text()!r}")
+ok(not dead, f"every button that is drawn does something; these do not: {dead}")
+print(f"  no button is drawn without a receiver on clicked ({len(dead)} found)")
+
+# --- the home screen reaches the supply ----------------------------------
+win.go("connect")
+app.processEvents()
+ok(hasattr(win.connect, "supply_btn"), "the first screen has a way to the film supply")
+win.connect.supply_btn.click()
+app.processEvents()
+ok(ROUTES[win.stack.currentIndex()] == "supply",
+   f"and it opens the supply: {ROUTES[win.stack.currentIndex()]}")
+print(f"  home screen: the supply link opens {ROUTES[win.stack.currentIndex()]}")
+
+# --- and the one button that could only be honest ------------------------
+said: list[str] = []
+QMessageBox.information = staticmethod(
+    lambda _parent, title, text, *a, **k: said.append(f"{title}: {text}") or None)
+win.go("connect")
+app.processEvents()
+win.connect.why.click()
+app.processEvents()
+ok(bool(said), "Not showing up? says something")
+ok(any("does not look for a camera" in line for line in said),
+   f"and what it says is true: {said[:1]}")
+print(f"  Not showing up?: {said[0][:96] if said else 'nothing'}")
 
 if FAILED:
     print(f"\nprobe-ui: {len(FAILED)} failed")

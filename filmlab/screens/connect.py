@@ -11,11 +11,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from PySide6.QtWidgets import QMessageBox
+
 from ..widgets.camera import CameraIllustration
 
 
 class ConnectScreen(QWidget):
     open_folder = Signal()
+    supply = Signal()           # the film supply on a card, before any frames are opened
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -49,8 +52,39 @@ class ConnectScreen(QWidget):
         row.addWidget(self.open_btn)
         self.why = QPushButton("Not showing up?")
         self.why.setProperty("role", "link")
+        self.why.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.why.clicked.connect(self._explain)
         row.addWidget(self.why)
         row.addStretch(1)
         lay.addLayout(row)
 
+        # a card that has not been opened yet is the state the program starts in, so the
+        # supply has to be reachable from here: it is written to a card before there are
+        # any frames to develop.
+        lay.addSpacing(18)
+        supply_row = QHBoxLayout()
+        supply_row.addStretch(1)
+        self.supply_btn = QPushButton("The film supply on a card…")
+        self.supply_btn.setProperty("role", "link")
+        self.supply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.supply_btn.clicked.connect(self.supply.emit)
+        supply_row.addWidget(self.supply_btn)
+        supply_row.addStretch(1)
+        lay.addLayout(supply_row)
+
         lay.addStretch(4)
+
+    def _explain(self) -> None:
+        """What "Not showing up?" can honestly say.
+
+        This program does not look for a camera: there is no code that opens a USB device,
+        so no amount of plugging in will make one appear, and a help page about cables
+        would be a lie with a helpful tone. A card in a reader appears as a drive, and that
+        is the path that works.
+        """
+        QMessageBox.information(
+            self, "Not showing up?",
+            "FilmLab does not look for a camera over the cable yet, so nothing will "
+            "appear however the camera is connected.\n\n"
+            "A memory card in a reader is a drive on this machine, and Open a folder… "
+            "opens it from there.")

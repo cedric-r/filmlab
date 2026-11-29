@@ -132,6 +132,7 @@ class MainWindow(QMainWindow):
         # "Another source" is the same request as the connect screen's Open a folder, and
         # was wired to nothing at all: the button moved and no window opened
         self.rolls.another_source.connect(self.choose_folder)
+        self.connect.supply.connect(self.show_supply)
         self.supply.browse.connect(self.open_films)
         self.films.picked.connect(self._pick_film)
         self.films.back.connect(self._leave_films)

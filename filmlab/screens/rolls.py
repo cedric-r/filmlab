@@ -191,11 +191,22 @@ class RollCard(QFrame):
         right.addStretch(1)
         frames = QPushButton("Frames ⌄")
         frames.setProperty("role", "link")
+        frames.setCursor(Qt.CursorShape.PointingHandCursor)
+        # it said Frames and did nothing, one of these on every roll. What a chevron beside a
+        # strip of photographs means is that the strip folds away, so that is what it does.
+        frames.clicked.connect(self._toggle_frames)
+        self._frames_btn = frames
         right.addWidget(frames, 0, Qt.AlignmentFlag.AlignRight)
         self.tick = Tick(roll.selected)
         self.tick.toggled.connect(self._on_tick)
         right.addWidget(self.tick, 0, Qt.AlignmentFlag.AlignRight)
         outer.addLayout(right, 0)
+
+    def _toggle_frames(self):
+        """Fold the strip away, or bring it back."""
+        self._frames_open = not getattr(self, "_frames_open", True)
+        self.strip.setVisible(self._frames_open)
+        self._frames_btn.setText("Frames ⌄" if self._frames_open else "Frames ⌃")
 
     def _on_tick(self, on: bool):
         self.roll.selected = on
