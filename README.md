@@ -43,9 +43,10 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **It shows you the work as it happens**, frame by frame, in a darkroom: a drying line of strips,
   a print rising in the tray, a clock counting frames.
 
-![The rolls on a card](docs/screens/card.png)
+![The shelf of films](docs/screens/shelf.png)
 
-*A card of two rolls, their logs read and their frames already there to look at.*
+*Sixty-eight emulsions, from Kodachrome 25 to T-MAX P3200. The stock a roll is given is the stock
+that develops every frame on it.*
 
 ![Choosing what to develop](docs/screens/choosing.png)
 
