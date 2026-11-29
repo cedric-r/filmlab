@@ -16,7 +16,10 @@ the short list of things that must still be true. Exit code is the answer.
     on a body and a film the sample frame never covered (skipped when not to hand);
   * the engine reference is still the one we pinned;
     * the film supply on a card is read the way the camera's own parser reads it, and
-      written the way the contract says -- the list first, the spent record second.
+      written the way the contract says -- the list first, the spent record second;
+    * every control that is drawn does something: the probe clicks them and looks at
+      what came of it, which is how three dead buttons and a screen with no route in
+      were found.
 """
 
 from __future__ import annotations
@@ -82,6 +85,7 @@ def main() -> int:
     failures += checked("the print, byte for byte", "check-print.py")
     failures += checked("the exposure ladder", "check-ev.py")
     failures += checked("the film supply on a card", "check-supply.py")
+    failures += checked("the controls that are drawn", "probe-ui.py")
 
     print("\nDarkrooms, the reference, on a 6D")
     failures += checked("the reference", "check-darkrooms.py")

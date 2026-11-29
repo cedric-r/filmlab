@@ -138,6 +138,7 @@ class SupplyScreen(QWidget):
     """What the card says, and the order that changes it."""
 
     back = Signal()
+    browse = Signal()          # show the shelf, to choose a film off it
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -238,7 +239,16 @@ class SupplyScreen(QWidget):
         rail.addWidget(_rule())
         rail.addSpacing(14)
 
-        rail.addWidget(_micro("FILM"))
+        film_head = QHBoxLayout()
+        film_head.setSpacing(0)
+        film_head.addWidget(_micro("FILM"))
+        film_head.addStretch(1)
+        shelf = QPushButton("From the shelf…")
+        shelf.setProperty("role", "link")
+        shelf.setCursor(Qt.CursorShape.PointingHandCursor)
+        shelf.clicked.connect(self.browse.emit)
+        film_head.addWidget(shelf, 0, Qt.AlignmentFlag.AlignVCenter)
+        rail.addLayout(film_head)
         rail.addSpacing(6)
         self.film = QComboBox()
         self.film.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -441,6 +451,12 @@ class SupplyScreen(QWidget):
         self.forget.setVisible(self.supply.use_present)
 
     # -- the order --------------------------------------------------------
+
+    def set_film(self, key: str):
+        """Choose a film in the combo, as if it had been picked there."""
+        index = self.film.findData(key)
+        if index >= 0:
+            self.film.setCurrentIndex(index)
 
     def _on_size(self, checked=False):
         """One size at a time. A pill that is clicked goes on and takes the others off.

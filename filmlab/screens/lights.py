@@ -24,8 +24,11 @@ import math
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QPainter, QPen,
+                           QPixmap)
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
@@ -487,7 +490,7 @@ class LightsScreen(QWidget):
         self.show_btn.setIcon(QIcon(_folder_pixmap(theme.INK_MUTED, 18)))
         self.show_btn.setIconSize(QSize(18, 18))
         self.show_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_btn.clicked.connect(self.show_in_folder.emit)
+        self.show_btn.clicked.connect(lambda: self._open_folder())
         foot.addWidget(self.show_btn)
 
         more = QPushButton("Develop more")
@@ -529,6 +532,29 @@ class LightsScreen(QWidget):
                     opening = i
                     break
         self._select(min(opening, len(self.rolls) - 1) if self.rolls else 0)
+
+    def _folder_for(self, roll: Roll | None = None) -> str:
+        """The folder a roll's prints are in, taken from the prints themselves.
+
+        Not from the roll's name: the run may have written somewhere the opened folder was
+        not, which is how a folder full of prints came to be invisible to this screen.
+        """
+        if roll is None:
+            roll = self.rolls[self._current] if self.rolls else None
+        entry = self._entry_for(roll) if roll is not None else None
+        if not entry:
+            return ""
+        paths = entry.get("paths") if isinstance(entry, dict) else entry
+        if isinstance(paths, str):
+            paths = [paths]
+        first = next((p for p in (paths or ()) if p), "")
+        return str(Path(first).parent) if first else ""
+
+    def _open_folder(self, roll: Roll | None = None) -> None:
+        """Show the prints where they are, in whatever the desktop uses for folders."""
+        where = self._folder_for(roll)
+        if where and Path(where).is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(where))
 
     def _entry_for(self, roll: Roll) -> dict | None:
         """This roll's prints, whatever its print folder happens to be called.
@@ -572,7 +598,7 @@ class LightsScreen(QWidget):
         for i, roll in enumerate(self.rolls):
             row = DevelopedRow(roll, i, self._count_for(roll))
             row.picked.connect(self._select)
-            row.open_folder.connect(lambda _roll: self.show_in_folder.emit())
+            row.open_folder.connect(lambda roll: self._open_folder(roll))
             self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
             self._rows.append(row)
 

@@ -83,10 +83,6 @@ class Header(QFrame):
         self.state = QLabel("")
         self.state.setProperty("role", "amber-label")
         lay.addWidget(self.state)
-        gear = QPushButton("⚙")
-        gear.setProperty("role", "link")
-        gear.setFixedWidth(34)
-        lay.addWidget(gear)
 
     def set_source(self, text: str):
         self.source.setText(text or "no source")
@@ -133,6 +129,12 @@ class MainWindow(QMainWindow):
 
         self.connect.open_folder.connect(self.choose_folder)
         self.rolls.open_supply.connect(self.show_supply)
+        # "Another source" is the same request as the connect screen's Open a folder, and
+        # was wired to nothing at all: the button moved and no window opened
+        self.rolls.another_source.connect(self.choose_folder)
+        self.supply.browse.connect(self.open_films)
+        self.films.picked.connect(self._pick_film)
+        self.films.back.connect(self._leave_films)
         self.supply.back.connect(lambda: self.go("rolls"))
         self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
@@ -188,6 +190,18 @@ class MainWindow(QMainWindow):
         self._load(source, rolls, prints, printed_seconds(prints), lights_rolls=[])
         if not rolls:
             self.header.set_state("NO ROLLS IN THIS FOLDER")
+
+    def open_films(self) -> None:
+        """The shelf of films, as a chooser for the supply being composed."""
+        self._films_from = ROUTES[self.stack.currentIndex()]
+        self.go("films")
+
+    def _leave_films(self) -> None:
+        self.go(getattr(self, "_films_from", "rolls"))
+
+    def _pick_film(self, key: str) -> None:
+        self.supply.set_film(key)
+        self.go("supply")
 
     def show_supply(self, where=None) -> None:
         """The film supply: the card the source came from, unless told otherwise.

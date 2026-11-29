@@ -38,7 +38,10 @@ from ..widgets.canister import Canister
 MIXED_FROM_LOOK = frozenset({"superia400", "velvia50", "hp5", "trix400", "cinestill400t"})
 
 #: the groups, in the order the pills read. The keys are ``Look.group``.
-GROUPS = (("colour", "Colour"), ("slide", "Slide"), ("bw", "B&W"), ("cine", "Cine"))
+#: the groups, in the order the pills read. The keys are ``Look.group``, and the black
+#: and white one is spelled `b&w` there. It was `bw`, so twenty-two films matched no
+#: heading and were never drawn at all -- which is also why the footer counted 46 of 68.
+GROUPS = (("colour", "Colour"), ("slide", "Slide"), ("b&w", "B&W"), ("cine", "Cine"))
 
 CELL = 168            # a can and its caption, before the grid stretches
 GAP = 8               # between cans across
@@ -90,11 +93,24 @@ class Pill(QPushButton):
 
 
 class FilmCard(QWidget):
-    """One stock on the shelf: its can, its name, and what it is."""
+    """One stock on the shelf: its can, its name, and what it is.
+
+    Clicking it chooses it. The card is a widget rather than a button because a button
+    would draw itself: the can, the name and the badge are painted here, and the only
+    thing a click does is say which film was picked.
+    """
+
+    clicked = Signal(str)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802 (Qt name)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.stock.key)
+        super().mouseReleaseEvent(event)
 
     def __init__(self, stock, parent=None):
         super().__init__(parent)
         self.stock = stock
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
@@ -137,6 +153,7 @@ class FilmsScreen(QWidget):
     """The search, the four filters and the grid of canisters."""
 
     back = Signal()
+    picked = Signal(str)        # a film chosen: the key, as the shelf knows it
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -308,7 +325,9 @@ class FilmsScreen(QWidget):
             grid.setHorizontalSpacing(GAP)
             grid.setVerticalSpacing(ROWPITCH)
             for i, stock in enumerate(items):
-                grid.addWidget(FilmCard(stock), i // cols, i % cols,
+                card = FilmCard(stock)
+                card.clicked.connect(self.picked.emit)
+                grid.addWidget(card, i // cols, i % cols,
                                Qt.AlignmentFlag.AlignTop)
             for c in range(cols):
                 grid.setColumnStretch(c, 1)
@@ -317,4 +336,5 @@ class FilmsScreen(QWidget):
 
         self.content.addStretch(1)
         total = sum(len(items) for _k, _t, items in groups)
-        self.shown.setText(f"{total} films")
+        self.shown.setText(f"{total} of {len(self.stocks)} films" if total != len(self.stocks)
+                          else f"{total} films")
