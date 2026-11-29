@@ -281,8 +281,9 @@ def grain_weight(l):
 GRAIN_WEIGHT = grain_weight(np.arange(256, dtype=np.int64)).astype(np.uint16)
 
 
-#: How far Darkrooms' soften spreads the light, in the print's own pixels. Fitted, not
-#: transcribed: mfilm has no such stage, so there was nothing to transcribe it from.
+#: How far a softening has to spread the light to reproduce Darkrooms' prints, in the print's
+#: own pixels. Fitted, not transcribed: mfilm has no such stage, so there was nothing to
+#: transcribe it from.
 #:
 #: Fitted against Darkrooms' own prints of all twenty frames of roll 107, scored where a
 #: low-pass is responsible -- 0.1 cycles a pixel and finer -- as the RMS of log2(theirs over
@@ -321,7 +322,7 @@ def gaussian_taps(sigma: float) -> np.ndarray:
 
 
 def soften(lin: np.ndarray, sigma: float = SOFTEN_SIGMA) -> np.ndarray:
-    """`blur_channels`: light spreading through the emulsion, one channel at a time.
+    """Light spreading through the emulsion, one channel at a time.
 
     A channel at a time, padded by reflection, because at Full the three together are
     240 MB and a worker already peaks at 2.6 GB: this way the extra alive at once is one
@@ -871,8 +872,8 @@ class Develop:
     def _apply(self, lin: np.ndarray) -> np.ndarray:
         """6, 7, 8 and 9 -- the vignette, the glow, the film's table and the
         grain -- on a print of whatever size the exposure left behind."""
-        # and before any of them, Darkrooms' own stage: the light spreading through the
-        # emulsion. The grain is added after this, so the grain itself is untouched.
+        # and before any of them, the light spreading through the emulsion. The grain is
+        # added after this, so the grain itself is untouched.
         lin = soften(lin, self.soft_px)
         bh, bw = lin.shape[0], lin.shape[1]
         vig_x = _vignette(bw)
