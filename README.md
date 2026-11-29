@@ -43,15 +43,22 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **It shows you the work as it happens**, frame by frame, in a darkroom: a drying line of strips,
   a print rising in the tray, a clock counting frames.
 
-![Waiting for a card](docs/screens/connect.png)
-
 ![The rolls on a card](docs/screens/rolls.png)
 
-![Choosing what to develop](docs/screens/develop.png)
+*A card of two rolls, their logs read and their frames already there to look at.*
 
-![The darkroom, mid-roll](docs/screens/developing.png)
+![Choosing what to develop](docs/screens/develop-panel.png)
 
-![The shelf of films](docs/screens/films.png)
+*One stock for every roll, one size for every frame, and how much is about to be developed.*
+
+![The darkroom](docs/screens/developing.png)
+
+*The darkroom, mid-roll: a print rising in the tray, the finished strips hung on the line, twenty
+frames at a time.*
+
+![The prints](docs/screens/lights.png)
+
+*Lights on. The contact sheet the run wrote, and the folder it wrote it in.*
 
 ## Where the numbers come from
 
