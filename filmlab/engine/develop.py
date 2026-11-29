@@ -923,7 +923,8 @@ class Develop:
 
         rgb = self.picture(size)
         block = exif.for_print(self.camera_tags(), self.look.name,
-                               rgb.shape[1], rgb.shape[0])
+                               rgb.shape[1], rgb.shape[0],
+                               key=self.look.key, iso=self.look.iso)
         Image.fromarray(rgb, "RGB").save(path, "JPEG", quality=quality, subsampling=2,
                                          exif=block)
         return rgb

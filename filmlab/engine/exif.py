@@ -185,7 +185,18 @@ def read(path, prefix: int = 4 << 20) -> dict[int, tuple[int, object]]:
     return tags
 
 
-def _print_entries(tags, film: str, width: int, height: int, software: str):
+#: EXIF's free-text field, and the two Windows ones that show as Tags and Title
+USER_COMMENT = 0x9286
+XP_KEYWORDS = 0x9C9E
+
+
+def _utf16(text: str) -> bytes:
+    """The XP tags are UTF-16LE with a terminator, and their type is bytes."""
+    return text.encode("utf-16-le") + b"\x00\x00"
+
+
+def _print_entries(tags, film: str, width: int, height: int, software: str,
+                   key: str, iso: int):
     """What goes on the print: the camera's photographic tags, and ours where they differ."""
     ifd0: list[tuple[int, int, object]] = []
     exif: list[tuple[int, int, object]] = []
@@ -215,6 +226,12 @@ def _print_entries(tags, film: str, width: int, height: int, software: str):
 
     ifd0.append((0x010E, ASCII, film))                 # what this photograph is made of
     ifd0.append((0x0131, ASCII, software))
+    if key:
+        # the film again, where a viewer with no description column will still show it: the
+        # key is in here too, so a program can look the stock up rather than read a name
+        said = f"Film: {film} ({key})" + (f", ISO {iso}" if iso else "")
+        ifd0.append((XP_KEYWORDS, BYTE, _utf16(film)))
+        exif.append((USER_COMMENT, UNDEFINED, b"ASCII\x00\x00\x00" + said.encode("ascii", "replace")))
     return ifd0, exif
 
 
@@ -264,12 +281,13 @@ def build(ifd0: list[tuple[int, int, object]], exif: list[tuple[int, int, object
     return bytes(out)
 
 
-def for_print(tags, film: str, width: int, height: int, software: str = "filmlab") -> bytes:
+def for_print(tags, film: str, width: int, height: int, software: str = "filmlab",
+              key: str = "", iso: int = 0) -> bytes:
     """The APP1 block for a print of ``width`` by ``height``, made of the camera's ``tags``.
 
     ``b"Exif\0\0"`` is part of it: Pillow is handed raw bytes for a JPEG, and without the
     marker it writes nothing at all -- the save succeeds and the print has no metadata, which
     is the sort of failure that only a read-back finds.
     """
-    ifd0, exif = _print_entries(tags, film, width, height, software)
+    ifd0, exif = _print_entries(tags, film, width, height, software, key, iso)
     return b"Exif\x00\x00" + build(ifd0, exif)

@@ -127,8 +127,11 @@ for frame_path, film, size in FRAMES:
             continue
         if tag not in ours:
             continue                      # not one of the tags this program carries
-        if tag in (0xA002, 0xA003, 0xA001, 0x9000, 0xA000, 0x9101):
-            continue                      # written by us, and checked below
+        if tag in (0xA002, 0xA003, 0xA001, 0x9000, 0xA000, 0x9101,
+                   0x9286, 0x010E, 0x0131):
+            # ours, not the camera's: the size of the print, the film, this program's name,
+            # and the comment. The camera leaves UserComment empty and has no description.
+            continue
         ok(same(ours[tag], camera[tag]),
            f"{frame_path.name} {size.name}: {E.NAMES.get(tag, hex(tag))} is "
            f"{ours[tag]!r}, the camera says {camera[tag]!r}")
@@ -143,6 +146,18 @@ for frame_path, film, size in FRAMES:
        f"{frame_path.name}: ImageDescription is the film, {ours.get(0x010E)!r}")
     ok(ours.get(0x0131) == "filmlab",
        f"{frame_path.name}: Software is this program, {ours.get(0x0131)!r}")
+
+    # the film itself, in the two fields that exist for it: the comment every reader shows,
+    # and the tag Windows calls Tags. The key is in the comment, so a program can look the
+    # stock up rather than match a display name.
+    comment = ours.get(0x9286) or b""
+    said = comment[8:].decode("ascii", "replace") if comment[:5] == b"ASCII" else ""
+    ok(said.startswith(f"Film: {look.name} ({look.key})"),
+       f"{frame_path.name}: UserComment names the film and its key: {said!r}")
+    ok(f"ISO {look.iso}" in said, f"{frame_path.name}: and its speed: {said!r}")
+    keywords = (ours.get(0x9C9E) or b"").decode("utf-16-le", "replace").strip("\x00")
+    ok(keywords == look.name,
+       f"{frame_path.name}: XPKeywords is the film, {keywords!r}")
     print(f"  {frame_path.name} {size.name:<6} {width}x{height}: {len(ours)} tags, "
           f"{checked} compared with the camera, none of them wrong")
 
