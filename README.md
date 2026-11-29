@@ -43,20 +43,20 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **It shows you the work as it happens**, frame by frame, in a darkroom: a drying line of strips,
   a print rising in the tray, a clock counting frames.
 
-![The rolls on a card](docs/screens/rolls.png)
+![The rolls on a card](docs/screens/card.png)
 
 *A card of two rolls, their logs read and their frames already there to look at.*
 
-![Choosing what to develop](docs/screens/develop-panel.png)
+![Choosing what to develop](docs/screens/choosing.png)
 
 *One stock for every roll, one size for every frame, and how much is about to be developed.*
 
-![The darkroom](docs/screens/developing.png)
+![The darkroom](docs/screens/darkroom.png)
 
 *The darkroom, mid-roll: a print rising in the tray, the finished strips hung on the line, twenty
 frames at a time.*
 
-![The prints](docs/screens/lights.png)
+![The prints](docs/screens/prints.png)
 
 *Lights on. The contact sheet the run wrote, and the folder it wrote it in.*
 
