@@ -1,6 +1,8 @@
-# FilmLab
+<p align="center">
+  <img src="filmlab/assets/logo.png" width="200" alt="FilmLab">
+</p>
 
-![FilmLab](filmlab/assets/logo.png)
+# FilmLab
 
 **Develop the film your camera never had.**
 
@@ -9,10 +11,21 @@ stock would have developed them. Not a filter: the frame is taken through the ar
 emulsion — its curve, its colour, its grain, its halation — and comes out as the print that film
 would have made.
 
-It exists because the camera side of digital film is open and the development side is not. The
-camera app is GPL-2.0; the desktop developer people use with it is closed source, paywalled and
-cloud-bound. FilmLab is the same result on your own machine: no account, no subscription, no
-upload, every pixel of the frame.
+## Why it exists
+
+**Darkrooms is closed source, and this is my view of what it should do.**
+
+A photograph stops where the tool stops. When the program is closed you cannot change the
+arithmetic even when you believe it is wrong, you cannot choose the size or the sharpening or the
+grain you want, and you cannot take the thing in a direction its authors did not plan for. Every
+interesting question about a frame ends at somebody else's binary.
+
+So I wrote this one from scratch. I have control over the code, it processes exactly as I want it
+to, and I can develop it in whatever direction it needs to go. That is the whole reason it exists.
+
+The camera side of digital film is open — the camera application that makes these negatives is
+GPL-2.0 — and the development side was not. FilmLab closes that asymmetry from the other end: no
+account, no subscription, no upload, every pixel of the frame, on your own machine.
 
 ## What it does
 
@@ -45,10 +58,9 @@ Point it at a folder of photographs and it works the rest out for itself.
 The engine is not a look-alike fitted by eye. It is a transcription of the arithmetic of
 [mfilm](https://github.com/HNGSeries/mfilm-canon-film-simulation) — the camera application that
 turns a Canon running Magic Lantern into a film camera — carried across a measured corpus and
-checked byte for byte against mfilm's own prints, and against the prints of the desktop developer
-whose output this is meant to match, over whole rolls and six stocks. Where a byte differs it is
-because two floating-point paths legitimately differ, and the check says which value is the exact
-one.
+checked byte for byte against mfilm's own prints, and against the prints of Darkrooms itself over
+whole rolls and several stocks. Where a byte differs it is because two floating-point paths
+legitimately differ, and the check says which value is the exact one.
 
 ## Getting it
 
