@@ -86,14 +86,14 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}")
 
-    rgb = dev.picture(size)
-    elapsed = time.perf_counter() - t0
     path = Path(out) if out else photo.with_name(
         f"{photo.stem}-{look.key}-{SIZE_NAMES[size].lower()}.jpg")
     if path.parent != Path(""):
         path.parent.mkdir(parents=True, exist_ok=True)
-    from PIL import Image
-    Image.fromarray(rgb, "RGB").save(path, "JPEG", quality=quality, subsampling=2)
+    # through save_jpeg: this path wrote the file itself, and every print from the
+    # command line came out with no EXIF while a roll's prints carried the camera's
+    dev.save_jpeg(path, size, quality)
+    elapsed = time.perf_counter() - t0
     print(f"  wrote {path} ({path.stat().st_size // 1024} KB) in {elapsed:.1f}s")
     return 0
 

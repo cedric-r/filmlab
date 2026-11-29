@@ -20,6 +20,8 @@ the short list of things that must still be true. Exit code is the answer.
     * every control that is drawn does something: the probe clicks them and looks at
       what came of it, which is how three dead buttons and a screen with no route in
       were found.
+    * a print carries the camera's own EXIF -- make, model, dates, exposure, ISO and
+      lens, compared tag for tag with the frame they came from;
 """
 
 from __future__ import annotations
@@ -86,6 +88,7 @@ def main() -> int:
     failures += checked("the exposure ladder", "check-ev.py")
     failures += checked("the film supply on a card", "check-supply.py")
     failures += checked("the controls that are drawn", "probe-ui.py")
+    failures += checked("the camera data on a print", "check-exif.py")
 
     print("\nDarkrooms, the reference, on a 6D")
     failures += checked("the reference", "check-darkrooms.py")

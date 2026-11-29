@@ -329,8 +329,10 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
                 print(f"    stopped: {len(todo) - i + 1} frame(s) not started")
                 break
             frame = Frame(raw)
-            rgb = Develop(frame, look, table, scan_key=scan_key, ev=ev).picture(size)
-            Image.fromarray(rgb, "RGB").save(out, "JPEG", quality=quality, subsampling=2)
+            # through save_jpeg, so this path writes the same file the workers do: it built
+            # the image and saved it here, and every print from --develop came out with no
+            # EXIF while a roll's prints had it
+            Develop(frame, look, table, scan_key=scan_key, ev=ev).save_jpeg(out, size, quality)
             print(f"    {out.name}  [{i}/{len(todo)}]")
             if on_frame:
                 on_frame(roll, None, out, i, len(todo), False)

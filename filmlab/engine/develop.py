@@ -35,7 +35,7 @@ import os
 
 import numpy as np
 
-from . import cineon
+from . import cineon, exif
 from .look import Look, film_color
 from .table import Table
 
@@ -377,6 +377,7 @@ class Develop:
     def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
                  scan_key: float = SCAN_KEY, ev: float = 0.0):
         self.frame = frame
+        self._exif_tags = None      # the camera's tags: read once, not once per size
         self.look = look
         self.soft_px = 0.0        # set per size in picture(); zero means no soften
         self.table = table if table is not None else Table.mixed(look)
@@ -912,8 +913,23 @@ class Develop:
         return self._finish(lin, grow, gx, fx, _vignette(w), _vignette(480))
 
     def save_jpeg(self, path, size=Size.LARGE, quality: int = 92):
-        """The file mfilm writes: JPEG, quality 92, 4:2:0, sRGB."""
+        """The file mfilm writes: JPEG, quality 92, 4:2:0, sRGB -- with the camera's EXIF.
+
+        A print with no metadata has forgotten when it was taken and with what lens. The tags
+        come off the frame itself (``engine/exif.py``), read once per develop rather than once
+        per size.
+        """
         from PIL import Image
+
         rgb = self.picture(size)
-        Image.fromarray(rgb, "RGB").save(path, "JPEG", quality=quality, subsampling=2)
+        block = exif.for_print(self.camera_tags(), self.look.name,
+                               rgb.shape[1], rgb.shape[0])
+        Image.fromarray(rgb, "RGB").save(path, "JPEG", quality=quality, subsampling=2,
+                                         exif=block)
         return rgb
+
+    def camera_tags(self) -> dict:
+        """What the camera wrote into this frame: make, model, dates, exposure, lens."""
+        if self._exif_tags is None:
+            self._exif_tags = exif.read(self.frame.path)
+        return self._exif_tags
