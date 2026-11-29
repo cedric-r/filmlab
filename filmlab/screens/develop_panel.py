@@ -64,26 +64,7 @@ CARD_MARGIN = 96
 
 # -- the two controls Qt does not draw the way this design wants -------------
 
-_COMBO_SHEET = f"""
-QComboBox {{
-    background: {theme.SURFACE_RAISED};
-    color: {theme.INK};
-    border: 1px solid {theme.HAIRLINE_STRONG};
-    border-radius: {theme.RADIUS_CONTROL}px;
-    padding: 0 10px;
-    min-height: 34px;
-}}
-QComboBox:hover {{ border-color: {theme.INK_FAINT}; }}
-QComboBox::drop-down {{ border: none; width: 26px; }}
-QComboBox QAbstractItemView {{
-    background: {theme.SURFACE};
-    color: {theme.INK};
-    border: 1px solid {theme.HAIRLINE_STRONG};
-    selection-background-color: {theme.AMBER};
-    selection-color: {theme.AMBER_INK};
-    outline: none;
-}}
-"""
+_COMBO_SHEET = theme.COMBO_SHEET
 
 _SLIDER_SHEET = f"""
 QSlider {{ background: transparent; }}

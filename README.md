@@ -40,6 +40,9 @@ Point it at a folder of photographs and it works the rest out for itself.
   smaller sizes the camera itself draws.
 - **It prints a contact sheet** and writes the record of what it developed beside the prints, so
   the folder describes itself a year later.
+- **It keeps the film supply on the card.** The camera's Ultra mode will load only the film the
+  card names, and each can once. FilmLab writes that list, reads back what the camera has
+  spent, forgets the spend when you refill, and takes the supply off a card again.
 - **It shows you the work as it happens**, frame by frame, in a darkroom: a drying line of strips,
   a print rising in the tray, a clock counting frames.
 

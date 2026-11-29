@@ -49,6 +49,7 @@ python3 -m venv .venv
 ./.venv/bin/filmlab --develop frame.CR2 --film hp5 --print medium --out print.jpg
 ./.venv/bin/filmlab --demo                             # made-up rolls, for the screens
 ./.venv/bin/filmlab --shot out.png --screen rolls      # render a screen to a PNG, headless
+./.venv/bin/filmlab --card /media/me/CANON            # a card's film supply, straight away
 ```
 
 ## Layout
@@ -58,6 +59,7 @@ python3 -m venv .venv
 | `filmlab/engine/` | the develop engine — mfilm's arithmetic, and Full's demosaic |
 | `filmlab/theme.py` | the design system: Darkrooms' palette, type and rules |
 | `filmlab/widgets/`, `screens/` | the drawn parts, and one module per screen |
+| `filmlab/supply.py` | the card's `ML/FILMSUP.TXT` and `ML/FILMSUP.USE`, read as the camera reads them |
 | `filmlab/cli.py`, `command.py`, `app.py` | the entry point, the command line, the window |
 | `tools/` | the reference tracker, the importer and the checks |
 | `verification/` | mfilm's own output, kept as the oracle |

@@ -28,10 +28,11 @@ from .screens.films import FilmsScreen
 from .screens.lights import LightsScreen
 from .screens.placeholder import PlaceholderScreen
 from .screens.rolls import RollsScreen
+from .screens.supply import SupplyScreen
 
 #: the four screens in the stack, then the two routes that are not screens of their
 #: own: `films` is a modal, and `develop` is a panel over the rolls
-ROUTES = ("connect", "rolls", "developing", "lights", "films", "develop")
+ROUTES = ("connect", "rolls", "supply", "developing", "lights", "films", "develop")
 _VERSION = "0.0.1"
 
 
@@ -101,7 +102,8 @@ LOGO = next((p for p in (_ASSETS / "filmlab.ico", _ASSETS / "logo.png") if p.is_
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, demo: bool = False, folder: str | None = None, parent=None):
+    def __init__(self, demo: bool = False, folder: str | None = None,
+                 card: str | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("FilmLab")
         if LOGO is not None:                # a missing asset must not stop the window opening
@@ -124,10 +126,14 @@ class MainWindow(QMainWindow):
         self.developing = DevelopingScreen()
         self.lights = LightsScreen()
         self.films = FilmsScreen()
-        for w in (self.connect, self.rolls, self.developing, self.lights, self.films):
+        self.supply = SupplyScreen()
+        for w in (self.connect, self.rolls, self.supply, self.developing, self.lights,
+                  self.films):
             self.stack.addWidget(w)
 
         self.connect.open_folder.connect(self.choose_folder)
+        self.rolls.open_supply.connect(self.show_supply)
+        self.supply.back.connect(lambda: self.go("rolls"))
         self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.developing.finished.connect(self._after_develop)
@@ -141,6 +147,9 @@ class MainWindow(QMainWindow):
             self._load(*self._demo())
         else:
             self.go("connect")
+        if card:                            # --card: straight to a card's supply
+            self.supply.set_card(card)
+            self.go("supply")
 
     # -- data -------------------------------------------------------------
 
@@ -179,6 +188,25 @@ class MainWindow(QMainWindow):
         self._load(source, rolls, prints, printed_seconds(prints), lights_rolls=[])
         if not rolls:
             self.header.set_state("NO ROLLS IN THIS FOLDER")
+
+    def show_supply(self, where=None) -> None:
+        """The film supply: the card the source came from, unless told otherwise.
+
+        A demo has no card, so one is made in the temporary folder rather than the screen
+        opening on nothing — a supply is two text files, and reading them is the screen.
+        """
+        if where is None and self.source is not None:
+            where = self.source.path
+        if self.demo:
+            # the demo's source is a path that exists nowhere, so a shot of this screen
+            # would open on an empty state and prove nothing. The demo card is written to
+            # the temporary folder instead, unless a real card was named.
+            from .supply import find_ml
+            if find_ml(where) is None:
+                from .demo import demo_card
+                where = demo_card()
+        self.supply.set_card(where)
+        self.go("supply")
 
     def choose_folder(self) -> None:
         from PySide6.QtWidgets import QFileDialog
@@ -281,6 +309,8 @@ def main(argv=None) -> int:
                     help="render a screen to a PNG and exit (needs no window)")
     ap.add_argument("--screen", default="rolls", choices=ROUTES,
                     help="which screen --shot renders")
+    ap.add_argument("--card", metavar="FOLDER",
+                    help="open the film supply of this card, instead of a screen of rolls")
     ap.add_argument("--size", default="1440x900")
     ap.add_argument("folder", metavar="FOLDER", nargs="?",
                     help="a folder of RAW files to open, as --source does; a photograph "
@@ -297,7 +327,7 @@ def main(argv=None) -> int:
     app.setStyleSheet(theme.stylesheet())
 
     win = MainWindow(demo=args.demo or (bool(args.shot) and not source),
-                     folder=source)
+                     folder=source, card=args.card)
     w, _, h = args.size.partition("x")
     win.resize(int(w), int(h))
 
@@ -306,6 +336,10 @@ def main(argv=None) -> int:
         if args.screen == "connect":
             win.header.set_source("")
             win.header.set_state("")
+        if args.screen == "supply" and win.supply.card is None:
+            # a shot needs a card to read, and the demo's is made in the temp folder
+            from .demo import demo_card
+            win.supply.set_card(demo_card())
         win.show()
         app.processEvents()
         # A frame's own preview is read in the background, so a shot taken at this

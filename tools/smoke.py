@@ -14,7 +14,9 @@ the short list of things that must still be true. Exit code is the answer.
     filmlab is matched to Darkrooms and mfilm drifts;
   * the reference itself: a real roll the photographer developed in Darkrooms,
     on a body and a film the sample frame never covered (skipped when not to hand);
-  * the engine reference is still the one we pinned.
+  * the engine reference is still the one we pinned;
+    * the film supply on a card is read the way the camera's own parser reads it, and
+      written the way the contract says -- the list first, the spent record second.
 """
 
 from __future__ import annotations
@@ -27,7 +29,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
-SCREENS = ("connect", "rolls")
+# the supply screen needs a card to read, so its shot makes one in the temp folder
+SCREENS = ("connect", "rolls", "supply")
 
 
 def run_tool(script: str, *args: str) -> tuple[int, str]:
@@ -78,6 +81,7 @@ def main() -> int:
     failures += checked("the reading against mfilm", "check-develop.py")
     failures += checked("the print, byte for byte", "check-print.py")
     failures += checked("the exposure ladder", "check-ev.py")
+    failures += checked("the film supply on a card", "check-supply.py")
 
     print("\nDarkrooms, the reference, on a 6D")
     failures += checked("the reference", "check-darkrooms.py")

@@ -44,6 +44,7 @@ class SourceRail(QFrame):
     """Where the pictures come from, and where the prints will go."""
 
     another_source = Signal()
+    open_supply = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -93,6 +94,16 @@ class SourceRail(QFrame):
         self.another.setProperty("role", "ghost")
         self.another.clicked.connect(self.another_source.emit)
         lay.addWidget(self.another)
+
+        # the film supply is the other thing done to a card, so it belongs beside the
+        # source rather than in a menu: what films the card says it carries is what the
+        # shelf on the camera will let be loaded.
+        lay.addSpacing(6)
+        self.supply_link = QPushButton("The film supply")
+        self.supply_link.setProperty("role", "link")
+        self.supply_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.supply_link.clicked.connect(self.open_supply.emit)
+        lay.addWidget(self.supply_link)
 
         lay.addSpacing(24)
         rule = QFrame()
@@ -204,6 +215,7 @@ class RollsScreen(QWidget):
     develop_requested = Signal(list)
     develop_with = Signal(list, dict)
     another_source = Signal()
+    open_supply = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -218,6 +230,7 @@ class RollsScreen(QWidget):
 
         self.rail = SourceRail()
         self.rail.another_source.connect(self.another_source.emit)
+        self.rail.open_supply.connect(self.open_supply.emit)
         root.addWidget(self.rail, 0)
 
         right = QVBoxLayout()

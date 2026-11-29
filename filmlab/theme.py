@@ -83,6 +83,30 @@ def font(size: int = 15, weight: int = 500, tracking: float = 0.0) -> QFont:
 # --- the sheet ------------------------------------------------------------
 
 
+#: the two controls Qt does not draw the way this design wants. They live here
+#: rather than in the screen that first needed them: a sheet copied about drifts,
+#: and both screens must look the same.
+COMBO_SHEET = f"""
+QComboBox {{
+    background: {SURFACE_RAISED};
+    color: {INK};
+    border: 1px solid {HAIRLINE_STRONG};
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 0 10px;
+    min-height: 34px;
+}}
+QComboBox:hover {{ border-color: {INK_FAINT}; }}
+QComboBox::drop-down {{ border: none; width: 26px; }}
+QComboBox QAbstractItemView {{
+    background: {SURFACE};
+    color: {INK};
+    border: 1px solid {HAIRLINE_STRONG};
+    selection-background-color: {AMBER};
+    selection-color: {AMBER_INK};
+    outline: none;
+}}
+"""
+
 def stylesheet() -> str:
     return f"""
     QWidget {{

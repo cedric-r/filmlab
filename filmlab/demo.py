@@ -6,6 +6,9 @@ touches a real card. ``--demo`` is the only way it is reached.
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 from .model import Roll, Source, Stock
 
 PORTRA = Stock("kodak_portra_400", "Kodak Portra 400", "Kodak", 400, "neg")
@@ -47,3 +50,26 @@ def demo_rolls() -> list[Roll]:
     rolls[2].selected = True
     rolls[3].selected = True
     return rolls
+
+def demo_card() -> str:
+    """A card on disk for the supply screen, in the temporary folder.
+
+    Every other screen can invent what it shows, because a roll is a handful of numbers. A
+    supply is two text files and the screen's whole job is to read them, so a made-up
+    supply has to be a real card with real files on it — otherwise the screen opens on an
+    empty state and proves nothing. It is written where temporary files go, and the screen
+    prints the path it read.
+    """
+    root = Path(tempfile.gettempdir()) / "filmlab-demo-card"
+    ml = root / "ML"
+    ml.mkdir(parents=True, exist_ok=True)
+    (root / "100CANON").mkdir(exist_ok=True)
+    (ml / "FILMSUP.TXT").write_text(
+        "# what is in the supply for this card\n"
+        "v1\n"
+        "portra400 36 2\n"
+        "cinestill800t 36 2\n"
+        "hp5 24 1\n"
+        "trix400 36 1\n")
+    (ml / "FILMSUP.USE").write_text("v1\nportra400 36 1\ncinestill800t 36 1\n")
+    return str(root)
