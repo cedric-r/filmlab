@@ -136,7 +136,10 @@ class MainWindow(QMainWindow):
         self.supply.browse.connect(self.open_films)
         self.films.picked.connect(self._pick_film)
         self.films.back.connect(self._leave_films)
-        self.supply.back.connect(lambda: self.go("rolls"))
+        # Back goes where the supply was opened from. It went to the rolls whatever it
+        # was, which from the first screen reads as being thrown into a develop that
+        # was never asked for.
+        self.supply.back.connect(self._leave_supply)
         self.rolls.develop_with.connect(self._develop)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.developing.finished.connect(self._after_develop)
@@ -150,6 +153,9 @@ class MainWindow(QMainWindow):
             self._load(*self._demo())
         else:
             self.go("connect")
+        # where the supply's Back goes unless a screen says otherwise: the first screen,
+        # which is where a card is picked up before anything is open
+        self._supply_from = "connect"
         if card:                            # --card: straight to a card's supply
             self.supply.set_card(card)
             self.go("supply")
@@ -197,6 +203,11 @@ class MainWindow(QMainWindow):
         self._films_from = ROUTES[self.stack.currentIndex()]
         self.go("films")
 
+    def _leave_supply(self) -> None:
+        """Back to wherever the supply was opened from: the first screen, or the rolls."""
+        where = getattr(self, "_supply_from", "connect")
+        self.go("connect" if where == "supply" else where)
+
     def _leave_films(self) -> None:
         self.go(getattr(self, "_films_from", "rolls"))
 
@@ -212,6 +223,7 @@ class MainWindow(QMainWindow):
         """
         if where is None and self.source is not None:
             where = self.source.path
+        self._supply_from = ROUTES[self.stack.currentIndex()]
         if self.demo:
             # the demo's source is a path that exists nowhere, so a shot of this screen
             # would open on an empty state and prove nothing. The demo card is written to

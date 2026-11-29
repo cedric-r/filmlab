@@ -165,6 +165,27 @@ ok(ROUTES[win.stack.currentIndex()] == "supply",
    f"and it opens the supply: {ROUTES[win.stack.currentIndex()]}")
 print(f"  home screen: the supply link opens {ROUTES[win.stack.currentIndex()]}")
 
+# --- Back returns to where the screen was opened from ---------------------
+win.go("connect")
+app.processEvents()
+win.connect.supply_btn.click()
+app.processEvents()
+win.supply.back.emit()
+app.processEvents()
+ok(ROUTES[win.stack.currentIndex()] == "connect",
+   f"Back from the supply opened on the home screen returns home: "
+   f"{ROUTES[win.stack.currentIndex()]}")
+
+win.go("rolls")
+app.processEvents()
+win.show_supply()
+app.processEvents()
+win.supply.back.emit()
+app.processEvents()
+ok(ROUTES[win.stack.currentIndex()] == "rolls",
+   f"and opened from the rolls it returns to the rolls: {ROUTES[win.stack.currentIndex()]}")
+print("  Back: home -> supply -> home, and rolls -> supply -> rolls")
+
 # --- and the one button that could only be honest ------------------------
 said: list[str] = []
 QMessageBox.information = staticmethod(
