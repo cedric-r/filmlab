@@ -59,8 +59,16 @@ normal for that surface. Two ISOs are the minimum (the rule is relative to the l
 six or eight across your range is plenty. Nothing has to be perfectly flat: the measurement reads
 the **quiet fifth** of the frame's windows, so a wall with a picture on it is fine.
 
-**What it writes:** `~/.config/filmlab/bodies/<model>[-<serial>].json` (`LOCALAPPDATA` on
-Windows, `Application Support` on macOS), carrying the luma and chroma fine bands per ISO as a
+**Where it goes:** `~/.config/filmlab/bodies/` on Linux
+(`%LOCALAPPDATA%\filmlab\bodies\` on Windows, `~/Library/Application Support/filmlab/bodies/`
+on macOS), and `FILMLAB_BODIES` overrides the directory — which is how the checks keep a library of
+their own apart from the photographer's. The name is the camera's own: `Canon-EOS-6D-133053000534.json`
+is that one body, and a file without the serial — `Canon-EOS-6D.json` — stands for every body of the
+model, which is the one to copy to another machine. A profile is a small file and nothing else: **to
+turn the stage off again, take it away.** No profile is no denoise, byte for byte — which is also
+what the app tells you when it meets a camera whose body nobody has measured.
+
+**What it writes:** that file, carrying the luma and chroma fine bands per ISO as a
 fraction of the picture's own level — a fraction, because the exposure multiplier that the film's
 offset and the scanner's key apply scales the noise and the signal together, which is what makes
 the numbers a property of the camera rather than of the film it was measured with.
