@@ -72,7 +72,25 @@ frames at a time.*
 *Sixty-eight emulsions, from Kodachrome 25 to T-MAX P3200. Every roll is developed with
 the one you give it.*
 
-## Where the numbers come from
+## Your camera's own noise
+
+A sensor adds noise and how much depends on the camera and the ISO, so a 5D and a 6D at the same
+ISO do not start from the same place — and the finer the film, the more of that difference reaches
+the print. FilmLab removes the chroma half of it, because film's own grain is grey by construction
+and chromatic texture in a colour print can only be the camera's. The luma half it leaves alone:
+luma texture is what grain is.
+
+Nothing is guessed for a camera nobody has measured. One command measures yours:
+
+```bash
+filmlab --calibrate ~/Pictures/calibration   # a plain surface, one frame per ISO
+filmlab --bodies                             # what is measured, and what it implies
+```
+
+With no profile there is no denoise at all, and the prints are byte for byte the arithmetic they
+were. [docs/calibration.md](docs/calibration.md) has the measurements, the trade-off behind the
+reach it uses, and what is still not done.
+
 
 The engine is not a look-alike fitted by eye. It is a transcription of the arithmetic of
 [mfilm](https://github.com/HNGSeries/mfilm-canon-film-simulation) — the camera application that
@@ -105,6 +123,7 @@ filmlab --develop frame.CR2 --film portra400 --print full --out print.jpg
 | [docs/verification.md](docs/verification.md) | how the prints and the tables are checked, and what each check may decide |
 | [docs/speed.md](docs/speed.md) | where a develop's time goes, and why not PyPy |
 | [docs/development.md](docs/development.md) | layout, running it, where it stands |
+| [docs/calibration.md](docs/calibration.md) | the camera's own noise, and the one command that measures yours |
 | [WINDOWS.md](WINDOWS.md) | building the executable on Windows |
 
 ## Licence

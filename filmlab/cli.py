@@ -11,7 +11,7 @@ from pathlib import Path
 
 # the flags that mean "the command line, not the window"
 COMMAND_LINE = ("--films", "--develop", "--tables", "--print", "--out", "--film",
-                "--key", "--jobs")
+                "--key", "--jobs", "--calibrate", "--bodies")
 
 
 def _a_place_to_print(argv) -> None:

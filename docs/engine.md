@@ -157,6 +157,28 @@ look-mixed tables — so the engine and the oracle were developing *different
 films*, and no amount of arithmetic would close the gap.
 
 
+## The camera's own noise, before the film
+
+One stage is not mfilm's, and it is the only one: `engine/noise.py`'s `denoise_chroma`, which
+takes the camera's chroma noise out of the exposed linear picture before the film's table and
+before the grain. It is there because the measurements say the camera's noise reaches the print
+otherwise, in proportion to how fine the film's own grain is (the ladder's growth in a print's
+fine band: T-MAX P3200 ×1.51, APX 25 ×4.59, Kodachrome 25 ×8.52, against the sensor's own ×14–17).
+
+Three things make it safe to have in an engine that is otherwise a transcription:
+
+* it is **off unless the photographer has calibrated that camera**, and off means `lin` is
+  returned itself, so the eight byte-exact print pins are unaffected;
+* it **carries the luma through untouched** — the picture is split into a luma and two colour
+  differences, the differences are smoothed, and the picture is rebuilt from the same luma, so
+  brightness, contrast and texture cannot move;
+* a **black-and-white stock never takes it**: a mono print is exactly 0.00 on both colour
+  differences at every ISO, so there is nothing chromatic in it to clean.
+
+The strength comes from the photographer's own measurement (`filmlab/bodies.py`, written by
+`filmlab --calibrate`), and the reach is a property of this pipeline, fitted on the 6D against
+Darkrooms' own prints — see [calibration.md](calibration.md) for the numbers and the trade-off.
+
 ## Tracking mfilm
 
 **The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not

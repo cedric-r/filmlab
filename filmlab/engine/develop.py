@@ -35,7 +35,7 @@ import os
 
 import numpy as np
 
-from . import cineon, exif
+from . import cineon, exif, noise
 from .look import Look, film_color
 from .table import Table
 
@@ -375,11 +375,16 @@ class Develop:
     """
 
     def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
-                 scan_key: float = SCAN_KEY, ev: float = 0.0):
+                 scan_key: float = SCAN_KEY, ev: float = 0.0,
+                 denoise: tuple | None = None, body=None):
         self.frame = frame
         self._exif_tags = None      # the camera's tags: read once, not once per size
         self.look = look
         self.soft_px = 0.0        # set per size in picture(); zero means no soften
+        # (strength, factor, times) forced by a tool, and/or this camera's own measured
+        # profile (`filmlab.bodies`). None for both is the arithmetic as it was, byte for byte.
+        self.denoise = denoise
+        self.body = body
         self.table = table if table is not None else Table.mixed(look)
         self.seed = (12345 + seed_frame * 7919) & 0xFFFFFFFF
         self.black16 = frame.black16
@@ -845,19 +850,73 @@ class Develop:
         is the picture's own columns inside it; the other three are exactly the
         crop divided by the size's bin, and Full is the crop itself.
         """
+        if SIZE_BIN[size_of(size)] == 0:
+            # the camera's own screen print has no softening stage at all
+            return self._picture_screen()
+        return self._apply(self.linear(size))
+
+    def frame_iso(self) -> float | None:
+        """The ISO the frame was shot at -- which is what a profile's curve is read at.
+
+        The *camera's* ISO, not the film's: the profile is a property of the capture."""
+        value = self.camera_tags().get(0x8827)
+        if not value:
+            return None
+        v = value[1]
+        if isinstance(v, (tuple, list)):
+            v = v[0] if v else None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _denoise_plan(self, lin) -> tuple | None:
+        """(strength, edge, factor, times), or None for no stage at all.
+
+        Nothing here is invented. The strength comes from the photographer's own camera -- a
+        `bodies.Profile` says how much noisier this ISO is than that camera's base ISO -- or from
+        a tool that has asked for a setting by hand. The gate is measured from *this frame's* own
+        luma noise rather than carried in the profile, so it needs no absolute units and cannot
+        drift from the picture it is gating.
+
+        A black-and-white stock never takes the stage: its print is grey by construction, there
+        is nothing chromatic to clean, and leaving it alone keeps its bytes exactly where they
+        were."""
+        if self.look.mono:
+            return None
+        if self.denoise is not None:
+            strength, factor, times = self.denoise
+        elif self.body is not None:
+            plan = self.body.plan(self.frame_iso())
+            if plan is None:
+                return None
+            strength, factor, times = plan
+        else:
+            return None
+        if strength <= 0.0:
+            return None
+        return strength, noise.EDGE_SIGMAS * noise.luma_band(lin), factor, times
+
+    def linear(self, size=Size.LARGE) -> np.ndarray | None:
+        """The exposed linear picture, before any of the stages.
+
+        This is the seam `filmlab.calibrate` measures a camera's own noise on -- the same
+        domain the denoise then acts in -- and `picture()` develops whatever it hands back,
+        so a measurement and a print are of the same picture by construction.
+
+        None for the screen print: the camera's own 720 x 480 preview is mfilm's arithmetic
+        with no stages at all, and it keeps its own path.
+        """
         size = size_of(size)
         bin = SIZE_BIN[size]
         if bin == 0:
-            # the camera's own screen print has no softening stage at all
-            return self._picture_screen()
+            return None
         # mfilm's `soft` is in full-res pixels: a print 1/bin of the sensor takes 1/bin of it
         self.soft_px = (SOFTEN_SIGMA if SOFTEN_SIGMA >= 0.0 else self.look.soft / bin)
         if bin == 1:
-            lin = self._full_linear()
-        else:
-            grid = self._grid(bin)
-            lin = self._expose(self._sums(grid), *self._counts(grid), grid[0], grid[1])
-        return self._apply(lin)
+            return self._full_linear()
+        grid = self._grid(bin)
+        return self._expose(self._sums(grid), *self._counts(grid), grid[0], grid[1])
 
     def print_size(self, size=Size.LARGE) -> tuple[int, int]:
         """What `picture()` comes back as, without developing anything."""
@@ -873,6 +932,15 @@ class Develop:
     def _apply(self, lin: np.ndarray) -> np.ndarray:
         """6, 7, 8 and 9 -- the vignette, the glow, the film's table and the
         grain -- on a print of whatever size the exposure left behind."""
+        # first the camera's own noise, if the photographer has calibrated it: chroma only,
+        # because the grain the film adds is achromatic -- a black-and-white print measures
+        # exactly zero on both colour differences -- so chromatic texture in a colour print
+        # is the sensor's by construction, and taking it out removes nothing the film makes.
+        # The luma is left alone: luma texture is what grain *is*.
+        plan = self._denoise_plan(lin)
+        if plan is not None:
+            lin = noise.denoise_chroma(lin, *plan)
+
         # and before any of them, the light spreading through the emulsion. The grain is
         # added after this, so the grain itself is untouched.
         lin = soften(lin, self.soft_px)

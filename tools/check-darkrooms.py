@@ -67,6 +67,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from filmlab.bodies import for_frame                                # noqa: E402
 from filmlab.engine import Shipment, load_stocks                    # noqa: E402
 from filmlab.engine.develop import (SIZE_BIN, SIZE_NAMES, SCAN_KEY_DARKROOMS,  # noqa: E402
                                    Develop, Size)
@@ -165,6 +166,12 @@ def sweep(a, b, w, h) -> str:
     return "  ".join(f"{nb}:{compare(a, b, (w // nb, h // nb))[0]:.3f}" for nb in SWEEP)
 
 
+#: set by --body. With a profile the print changes, so this is the reading of what that does
+#: to the distance from Darkrooms' own prints -- an indication either way, and the check's own
+#: assertion stays on the arithmetic without a profile.
+BODY = False
+
+
 def one_frame(number: int, film: str, shipment, where) -> list[str]:
     raw = where / f"IMG_{number}.CR2"
     if not raw.is_file():
@@ -173,7 +180,8 @@ def one_frame(number: int, film: str, shipment, where) -> list[str]:
     look = {s.key: s for s in load_stocks()}[film]
     # two scanners, one line of difference between them: the desktop's, which the
     # reference is held to, and mfilm's, which is what the engine is verified at
-    dev = Develop(frame, look, shipment.of(look), scan_key=SCAN_KEY_DARKROOMS)
+    dev = Develop(frame, look, shipment.of(look), scan_key=SCAN_KEY_DARKROOMS,
+                body=for_frame(raw) if BODY else None)
     dev_mfilm = Develop(frame, look, shipment.of(look))
     g = frame.geom
     print(f"\n  IMG_{number}, {frame.name}, {look.name}  —  "
@@ -269,7 +277,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default=str(HERE), help="where the photographs are")
+    ap.add_argument("--body", action="store_true",
+                    help="size the chroma denoise from this camera's own measured profile")
+    global BODY
     args = ap.parse_args(argv)
+    BODY = args.body
 
     where = Path(args.dir)
     wanted = FRAMES if "--roll" in list(argv or []) else GATE

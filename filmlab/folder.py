@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .bodies import for_frame
 from .engine import Shipment, load_stocks
 from .engine.table import shipped_or_none
 from .engine.develop import SIZE_NAMES, SCAN_KEY, SCAN_KEY_DARKROOMS, Develop, Size, size_of
@@ -113,7 +114,7 @@ def _worker_one(task) -> Path:
     shipment = _WORKER["shipment"]
     table = shipment.of(look) if shipment is not None else None
     frame = Frame(raw)
-    Develop(frame, look, table, scan_key=scan_key,
+    Develop(frame, look, table, scan_key=scan_key, body=for_frame(raw),
             ev=_WORKER.get("ev", 0.0)).save_jpeg(out, size_of(size_name), quality)
     return out
 
@@ -332,7 +333,8 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
             # through save_jpeg, so this path writes the same file the workers do: it built
             # the image and saved it here, and every print from --develop came out with no
             # EXIF while a roll's prints had it
-            Develop(frame, look, table, scan_key=scan_key, ev=ev).save_jpeg(out, size, quality)
+            Develop(frame, look, table, scan_key=scan_key, ev=ev,
+                    body=for_frame(raw)).save_jpeg(out, size, quality)
             print(f"    {out.name}  [{i}/{len(todo)}]")
             if on_frame:
                 on_frame(roll, None, out, i, len(todo), False)

@@ -20,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from .bodies import for_frame
 from .engine import Shipment
 from .engine.table import shipped_or_none, load_stocks
 from .engine.develop import (SCAN_KEY, SCAN_KEY_DARKROOMS, SIZE_BIN,  # noqa: F401
@@ -81,7 +82,9 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
     else:
         print(f"  no tables anywhere, so {look.name} is mixed from its look")
 
-    dev = Develop(frame, look, table, scan_key=scan_key)
+    # this camera's own measurement, if the photographer has made one: the chroma
+    # denoise is sized by it, and with no profile there is no denoise at all
+    dev = Develop(frame, look, table, scan_key=scan_key, body=for_frame(photo))
     w, h = dev.print_size(size)
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}")
@@ -136,6 +139,12 @@ def main(argv=None) -> int:
     ap.add_argument("--key", choices=("darkrooms", "mfilm"), default="darkrooms",
                     help="which scanner key to develop with: the desktop's 0.105, or"
                          " mfilm's own 0.11 (default darkrooms)")
+    # the calibration is the photographer's own camera, and needs no film, no size and no
+    # window: it is handed its own folder and writing a profile is all it does
+    if any(a.split("=", 1)[0] in ("--calibrate", "--bodies") for a in argv):
+        from .calibrate import main as calibrate
+        return calibrate(argv)
+
     args = ap.parse_args(argv)
 
     if args.films:

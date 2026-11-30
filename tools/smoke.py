@@ -90,6 +90,10 @@ def main() -> int:
     failures += checked("the controls that are drawn", "probe-ui.py")
     failures += checked("the camera data on a print", "check-exif.py")
 
+    print("\nthe camera's own noise, and the calibration a photographer makes for it")
+    failures += checked("the calibration", "check-calibrate.py")
+    failures += checked("the chroma denoise against the ISO ladder", "check-iso-flatness.py")
+
     print("\nDarkrooms, the reference, on a 6D")
     failures += checked("the reference", "check-darkrooms.py")
 
