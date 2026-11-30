@@ -29,12 +29,23 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+#: These pins are the arithmetic with **no profile**, so the library is emptied here rather than
+#: left to whatever the photographer's own machine happens to hold. A check whose answer depends
+#: on the machine it runs on is not a check: this file passed while a calibrated 6D profile sat in
+#: `~/.config/filmlab/bodies`, because it developed without ever asking which body the frame was
+#: (see `hash_of`). It now asks -- and asks with an empty library, so the answer is the same here
+#: as on a machine that has just calibrated its own camera.
+os.environ["FILMLAB_BODIES"] = tempfile.mkdtemp(prefix="filmlab-no-profile-")
+
+from filmlab.bodies import for_frame                                  # noqa: E402
 from filmlab.engine import Shipment, load_stocks                      # noqa: E402
 from filmlab.engine.develop import Develop, SCAN_KEY_DARKROOMS, Size   # noqa: E402
 from filmlab.engine.frame import Frame                                # noqa: E402
@@ -77,7 +88,12 @@ PRINTS = {
 
 
 def hash_of(raw: Path, look, table, size: Size) -> str:
-    rgb = Develop(Frame(raw), look, table, scan_key=SCAN_KEY_DARKROOMS).picture(size)
+    #: The body is resolved from the frame's own tags, exactly as `folder.py` and `command.py`
+    #: resolve it, so these pins cover the seam that decides whether the denoise runs at all --
+    #: with an empty library that must be "not at all", byte for byte, and the hash says so.
+    body = for_frame(raw)
+    rgb = Develop(Frame(raw), look, table, scan_key=SCAN_KEY_DARKROOMS,
+                  body=body).picture(size)
     return hashlib.sha256(rgb.tobytes()).hexdigest()[:16]
 
 
