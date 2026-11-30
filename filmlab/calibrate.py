@@ -242,3 +242,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {', '.join(missing)} does not exist", file=sys.stderr)
         return 2
     return 0 if calibrate(where, verbose=not args.quiet) else 1
+
+
+if __name__ == "__main__":
+    # `python -m filmlab.calibrate SHOTS` -- which is what the noise library screen spawns
+    # whenever the program is not a frozen build. Without this the module is imported, its
+    # arguments are read by nobody, and the screen's Measure button does nothing at all while
+    # looking as though it did.
+    sys.exit(main())

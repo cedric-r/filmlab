@@ -18,6 +18,7 @@ asserted is the command it would run, and `check-calibrate.py` runs the measurem
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -155,6 +156,17 @@ ok(not screen.ask.isHidden(), "shots from another camera than the one asked abou
 screen.set_shots(where)                       # an empty folder: nothing readable in it
 ok("nothing readable" in screen.found.text(), f"an empty folder says so: {screen.found.text()!r}")
 ok(screen.build.isEnabled() is False, "and Build stays dead")
+
+# the command the screen spawns is not a string, it is a program: run it, or a wrong command
+# looks exactly like a right one
+library = Path(tempfile.mkdtemp(prefix="filmlab-ui-library-"))
+env = dict(os.environ, FILMLAB_BODIES=str(library))
+ran = subprocess.run(calibrate.command([WEDGE]), capture_output=True, text=True, env=env,
+                     timeout=1800)
+wrote = sorted(p.name for p in library.glob("*.json"))
+ok(ran.returncode == 0 and bool(wrote),
+   f"the command the screen runs really measures, in a process: exit {ran.returncode}, "
+   f"wrote {wrote}")
 
 argv = calibrate.command([WEDGE])
 ok(argv[0].endswith("python") or "python" in Path(argv[0]).name,
