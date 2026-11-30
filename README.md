@@ -87,9 +87,12 @@ filmlab --calibrate ~/Pictures/calibration   # a plain surface, one frame per IS
 filmlab --bodies                             # what is measured, and what it implies
 ```
 
-With no profile there is no denoise at all, and the prints are byte for byte the arithmetic they
-were. [docs/calibration.md](docs/calibration.md) has the measurements, the trade-off behind the
-reach it uses, and what is still not done.
+The app asks the same thing itself: load the rolls to process and a camera it has not measured
+gets a warning with **Ignore, and develop anyway** and **Calibrate this camera…** — the second
+opens a screen that explains the shoot, takes your frames and measures them. Either way nothing
+is guessed. With no profile there is no denoise at all, and the prints are byte for byte the
+arithmetic they were. [docs/calibration.md](docs/calibration.md) has the measurements, the
+trade-off behind the reach it uses, and what is still not done.
 
 
 The engine is not a look-alike fitted by eye. It is a transcription of the arithmetic of

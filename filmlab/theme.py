@@ -125,6 +125,11 @@ def stylesheet() -> str:
     QLabel[role="label"]    {{ font-size: 11px; font-weight: 600; color: {INK_FAINT}; }}
     QLabel[role="wordmark"] {{ font-size: 15px; font-weight: 600; color: {INK}; }}
     QLabel[role="amber-label"] {{ font-size: 11px; font-weight: 600; color: {AMBER}; }}
+    QPlainTextEdit[role="log"] {{
+        background: {SURFACE}; border: 1px solid {HAIRLINE}; border-radius: {RADIUS_CONTROL}px;
+        color: {INK_MUTED}; font-size: 12px; padding: 8px;
+        font-family: "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    }}
 
     QFrame[role="hairline-top"]    {{ border-top: 1px solid {HAIRLINE}; }}
     QFrame[role="hairline-bottom"] {{ border-bottom: 1px solid {HAIRLINE}; }}

@@ -225,6 +225,7 @@ class RollsScreen(QWidget):
 
     develop_requested = Signal(list)
     develop_with = Signal(list, dict)
+    develop_opened = Signal(list)      # the panel is open for these rolls: whose camera?
     another_source = Signal()
     open_supply = Signal()
 
@@ -318,7 +319,11 @@ class RollsScreen(QWidget):
         """Open the panel for whatever is ticked, or for everything if nothing is."""
         if not self.selected():
             self.set_selected(self.rolls)
-        self.panel.open(self.selected(), self.source.dest)
+        chosen = list(self.selected())
+        self.panel.open(chosen, self.source.dest)
+        # the panel is up for rolls whose camera may be one this machine has never measured:
+        # the window is told, and it asks
+        self.develop_opened.emit(chosen)
 
     def close_develop(self) -> None:
         self.panel.hide()

@@ -117,6 +117,28 @@ FILMLAB_REACH=long filmlab --develop frame.CR2 --film kodachrome25 --print full 
 With it, the ladder is flat to ×1.18 (fine), ×0.85 (mid) and ×0.78 (coarse) — and the print
 deviates from Darkrooms' own. `tools/denoise-tradeoff.py` prints the whole curve.
 
+## In the app
+
+The app asks the same question the command line answers, at the moment it matters: **when the
+rolls to process are loaded**, it reads the camera from their own EXIF and looks it up in the
+library. If the camera is there the develop uses it and says nothing. If it is not, the window
+says so once, and offers the two honest things:
+
+* **Ignore, and develop anyway** — no profile, no denoise: the print keeps the camera's chroma
+  noise, exactly as FilmLab worked before this stage existed. Nothing is broken by it.
+* **Calibrate this camera…** — the noise library screen: what the camera's noise does to a print,
+  what to shoot, a button to choose the shots, and then the measurement itself, run in a process
+  of its own so the window keeps drawing. It shows the calibrator's own output, because that
+  output *is* the measurement, and when it finishes the camera is in the library and every later
+  develop of its frames uses it.
+
+There is no third button and no "denoise anyway": a strength invented for a camera nobody has
+measured is the one kind of number this project does not write.
+
+The screen is also reachable on purpose, from the first screen's *The noise library…*, for a
+photographer who would rather measure their camera before there are rolls to develop — which is
+the order that works better anyway, since a calibration shoot wants a plain wall, not a roll.
+
 ## What is not done
 
 * **The luma half.** This stage removes chroma and leaves luma texture where it was, by design.

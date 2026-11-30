@@ -19,6 +19,7 @@ from ..widgets.camera import CameraIllustration
 class ConnectScreen(QWidget):
     open_folder = Signal()
     supply = Signal()           # the film supply on a card, before any frames are opened
+    calibrate = Signal()        # the noise library: a camera measured before any rolls are open
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -71,6 +72,18 @@ class ConnectScreen(QWidget):
         supply_row.addWidget(self.supply_btn)
         supply_row.addStretch(1)
         lay.addLayout(supply_row)
+
+        # and the noise library, for the photographer who would rather measure their camera
+        # before there are rolls to develop -- which is the order the warning asks for anyway
+        library_row = QHBoxLayout()
+        library_row.addStretch(1)
+        self.library_btn = QPushButton("The noise library…")
+        self.library_btn.setProperty("role", "link")
+        self.library_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.library_btn.clicked.connect(self.calibrate.emit)
+        library_row.addWidget(self.library_btn)
+        library_row.addStretch(1)
+        lay.addLayout(library_row)
 
         lay.addStretch(4)
 

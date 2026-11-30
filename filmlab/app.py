@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from . import theme
+from . import bodies, theme
 from .library import elapsed as printed_seconds, read_prints, scan
 from .model import Roll, Source
+from .screens.calibrate import CalibrateScreen, UnknownBodyDialog
 from .screens.connect import ConnectScreen
 from .screens.develop_panel import DevelopPanel
 from .screens.developing import DevelopingScreen
@@ -32,7 +33,10 @@ from .screens.supply import SupplyScreen
 
 #: the four screens in the stack, then the two routes that are not screens of their
 #: own: `films` is a modal, and `develop` is a panel over the rolls
-ROUTES = ("connect", "rolls", "supply", "developing", "lights", "films", "develop")
+ROUTES = ("connect", "rolls", "supply", "developing", "lights", "films",
+          "calibrate", "develop")
+# every screen in the stack carries its own index; "develop" is the
+# panel, which is not a screen at all and is opened over the rolls
 _VERSION = "0.0.1"
 
 
@@ -144,8 +148,9 @@ class MainWindow(QMainWindow):
         self.lights = LightsScreen()
         self.films = FilmsScreen()
         self.supply = SupplyScreen()
+        self.calibrate = CalibrateScreen()
         for w in (self.connect, self.rolls, self.supply, self.developing, self.lights,
-                  self.films):
+                  self.films, self.calibrate):
             self.stack.addWidget(w)
 
         self.connect.open_folder.connect(self.choose_folder)
@@ -162,6 +167,11 @@ class MainWindow(QMainWindow):
         # was never asked for.
         self.supply.back.connect(self._leave_supply)
         self.rolls.develop_with.connect(self._develop)
+        # the rolls to process are loaded: is their camera one this machine
+        # has been taught? Asked here, before the prints are made
+        self.rolls.develop_opened.connect(self._check_cameras)
+        self.connect.calibrate.connect(self.show_calibrate)
+        self.calibrate.back.connect(self._leave_calibrate)
         self.developing.back.connect(lambda: self.go("rolls"))
         self.developing.finished.connect(self._after_develop)
         self.lights.back.connect(lambda: self.go("rolls"))
@@ -235,6 +245,40 @@ class MainWindow(QMainWindow):
     def _pick_film(self, key: str) -> None:
         self.supply.set_film(key)
         self.go("supply")
+
+    # -- the noise library -------------------------------------------------
+
+    def _check_cameras(self, rolls) -> None:
+        """The rolls to process are loaded: has the camera that shot them been measured?
+
+        Asked when the panel opens rather than when the run starts, because the answer is
+        something to do about *before* the prints are made. An unmeasured camera is not a fault
+        and not a blocked develop: ignoring it prints exactly as FilmLab did before the chroma
+        denoise existed, keeping the camera's own chroma noise -- which is what the two buttons
+        are for, and why neither of them is a plain OK.
+        """
+        folders = [getattr(roll, "raws", "") for roll in rolls]
+        missing = bodies.unknown_in([f for f in folders if f])
+        if not missing:
+            return
+        dialog = UnknownBodyDialog(missing, self)
+        dialog.exec()
+        if dialog.chosen == "calibrate":
+            self.show_calibrate(missing)
+
+    def show_calibrate(self, cameras=()) -> None:
+        """The noise library: what this machine has been taught, and how to teach it.
+
+        Opened from the warning about a camera, or from the first screen for a photographer who
+        would rather measure before there are rolls to develop, and Back goes wherever it was
+        opened from."""
+        self._calibrate_from = ROUTES[self.stack.currentIndex()]
+        self.calibrate.set_camera(tuple(cameras[0]) if cameras else None)
+        self.calibrate.refresh_library()
+        self.go("calibrate")
+
+    def _leave_calibrate(self) -> None:
+        self.go(getattr(self, "_calibrate_from", "rolls"))
 
     def show_supply(self, where=None) -> None:
         """The film supply: the card the source came from, unless told otherwise.

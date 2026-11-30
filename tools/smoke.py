@@ -92,6 +92,7 @@ def main() -> int:
 
     print("\nthe camera's own noise, and the calibration a photographer makes for it")
     failures += checked("the calibration", "check-calibrate.py")
+    failures += checked("the noise library in the window", "check-calibrate-ui.py")
     failures += checked("the chroma denoise against the ISO ladder", "check-iso-flatness.py")
 
     print("\nDarkrooms, the reference, on a 6D")

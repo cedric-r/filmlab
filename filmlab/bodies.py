@@ -176,12 +176,10 @@ def for_frame(path) -> Profile | None:
     say which camera is calibrated, and a card with two bodies' frames on it gets each body's
     own numbers. The serial is used when it is there, so two bodies of one model can be
     measured separately without becoming separate models."""
-    from .engine import exif
-    tags = exif.read(path)
-    model = _text(tags.get(0x0110))
+    model, serial = camera_of(path)
     if not model:
         return None
-    return load(model, _text(tags.get(0xA431)))
+    return load(model, serial)
 
 
 def load(model: str, serial: str = "") -> Profile | None:
@@ -208,3 +206,59 @@ def all_profiles() -> list[Profile]:
                            created=data.get("created", ""), tool=data.get("tool", ""),
                            measured={str(k): v for k, v in data.get("measured", {}).items()}))
     return out
+
+
+# -- the library, and what is not in it ---------------------------------------
+#
+# The app asks two questions of this module, and neither is about a single frame: *what is in
+# the library* (the calibration screen lists it), and *is the camera that shot these rolls in
+# it* (the warning on the develop panel). Both are answered from the frames' own tags, because
+# a camera is what the tags say it is and there is nothing to ask the photographer.
+
+RAW_SUFFIXES = (".CR2", ".cr2", ".CR3", ".cr3", ".NEF", ".nef", ".ARW", ".arw",
+                ".DNG", ".dng", ".RAF", ".raf", ".ORF", ".orf", ".RW2", ".rw2")
+
+
+def camera_of(path) -> tuple[str, str]:
+    """(model, serial) as the frame's own tags give them -- or ("", "") if it has neither."""
+    from .engine import exif
+    tags = exif.read(path)
+    return _text(tags.get(0x0110)), _text(tags.get(0xA431))
+
+
+def raws_in(folder) -> list:
+    """The raw frames of a folder, or the single file itself if that is what was handed over."""
+    path = Path(folder)
+    if path.is_file():
+        return [path]
+    if not path.is_dir():
+        return []
+    return sorted(p for p in path.iterdir() if p.suffix in RAW_SUFFIXES)
+
+
+def cameras_in(folders) -> list[tuple[str, str]]:
+    """Every camera that shot something in these folders, in the order first met.
+
+    One frame per folder is read: a frame's tags are the camera's, and a roll is one camera's,
+    so reading the rest would be reading the same answer a few hundred times."""
+    seen: list[tuple[str, str]] = []
+    for folder in folders:
+        for path in raws_in(folder):
+            model, serial = camera_of(path)
+            if model and (model, serial) not in seen:
+                seen.append((model, serial))
+            break
+    return seen
+
+
+def unknown_in(folders) -> list[tuple[str, str]]:
+    """The cameras in these folders the library has never been taught: exactly what a develop
+    would have to do without, and what the warning on the develop panel is about."""
+    return [camera for camera in cameras_in(folders) if load(camera[0], camera[1]) is None]
+
+
+def label(camera) -> str:
+    """A camera as a person writes it. The serial is shown only when it is known, since two
+    bodies of one model are separate measurements and the model alone says nothing about which."""
+    model, serial = camera
+    return f"{model}" + (f" (serial {serial})" if serial else "")
