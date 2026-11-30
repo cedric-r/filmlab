@@ -20,3 +20,7 @@ verification/*.mine.jpg
 
 # the photographer's own photographs, used as a check and never published
 verification/darkrooms/
+
+# the built Windows package is a release artifact: staged into the site by
+# site/deploy.sh --with-build, and a 64 MB binary has no business in the history
+filmlab-windows-x64.zip
