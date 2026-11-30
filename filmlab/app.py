@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -65,7 +65,7 @@ class Header(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(20, 0, 20, 0)
         lay.setSpacing(10)
-        lay.addWidget(Aperture(24))
+        lay.addWidget(mark_widget())
         word = QLabel("FILMLAB")
         word.setProperty("role", "wordmark")
         lay.addWidget(word)
@@ -95,6 +95,27 @@ class Header(QFrame):
 #: size instead of scaling one bitmap down.
 _ASSETS = Path(__file__).resolve().parent / "assets"
 LOGO = next((p for p in (_ASSETS / "filmlab.ico", _ASSETS / "logo.png") if p.is_file()), None)
+LOGO_PNG = next((p for p in (_ASSETS / "logo.png", _ASSETS / "filmlab.ico") if p.is_file()), None)
+#: how big the mark is in the header, in points
+MARK = 28
+
+
+def mark_widget(size: int = MARK) -> QWidget:
+    """The application's mark, or the painted stand-in if the asset is not there.
+
+    A missing asset must not stop the window opening -- and must not leave a hole in the
+    chrome either, so the object drawn in code is the fallback rather than nothing.
+    """
+    if LOGO_PNG is not None:
+        pixmap = QPixmap(str(LOGO_PNG))
+        if not pixmap.isNull():
+            label = QLabel()
+            label.setFixedSize(size, size)
+            label.setPixmap(pixmap.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                          Qt.TransformationMode.SmoothTransformation))
+            label.setStyleSheet("background:transparent;")
+            return label
+    return Aperture(size)
 
 
 class MainWindow(QMainWindow):
