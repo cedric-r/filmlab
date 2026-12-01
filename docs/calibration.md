@@ -91,6 +91,10 @@ three things decide what happens to a frame, and only the first is in the JSON.
 | the **reach** | `engine/noise.py`, next to the stage: eight passes of a `[1 2 1]/4` at full resolution, a radius of about two pixels | the same for every body and every film |
 | the **gate** | the frame being developed: six times its own luma-band noise, so a colour boundary keeps its colour | rises on a textured frame |
 
+`tools/denoise-tradeoff.py` is the reach's own curve: what each reach costs, measured against the
+reference developer's own print of a real frame at Full. The worst block goes 11.05 → 18.47 → 26.66
+on the two coarse-grid reaches against 11.05 at full resolution — which is why the free one ships.
+
 `tools/denoise-amount.py` measures the result, on a flat ladder of the 6D's own frames with
 Kodachrome 25 — the finest grain in the catalogue, so the worst case — at Large:
 
