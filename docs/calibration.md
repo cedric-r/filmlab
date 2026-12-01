@@ -80,6 +80,34 @@ the curve is interpolated in log2(ISO); beyond the ends the nearest value is hel
 extrapolated. A 6D measured at nine ISOs comes out 0.00, 0.24, 0.47, 0.64, 0.76, 0.81, 0.87,
 0.92, 0.94 from ISO 100 to 25600.
 
+## How much it takes out
+
+The profile settles **how strong the pull is**. It does not carry the shape of the hand that pulls:
+three things decide what happens to a frame, and only the first is in the JSON.
+
+| what | where it comes from | |
+|---|---|---|
+| the **strength** | the profile, per ISO: `1 - 1/ratio` against that body's own base ISO | 0.00 at ISO 100, 0.94 at 25600 for the 6D |
+| the **reach** | `engine/noise.py`, next to the stage: eight passes of a `[1 2 1]/4` at full resolution, a radius of about two pixels | the same for every body and every film |
+| the **gate** | the frame being developed: six times its own luma-band noise, so a colour boundary keeps its colour | rises on a textured frame |
+
+`tools/denoise-amount.py` measures the result, on a flat ladder of the 6D's own frames with
+Kodachrome 25 — the finest grain in the catalogue, so the worst case — at Large:
+
+| ISO | 200 | 400 | 800 | 1600 | 3200 | 6400 | 12800 | 25600 |
+|---|---|---|---|---|---|---|---|---|
+| strength | 0.24 | 0.47 | 0.64 | 0.76 | 0.81 | 0.87 | 0.92 | 0.94 |
+| chroma noise taken out | 23% | 46% | 62% | 74% | 79% | 85% | 89% | 92% |
+| what is left (linear units) | 15.5 | 15.8 | 16.0 | 16.2 | 18.3 | 17.1 | 18.5 | 22.8 |
+
+Two things to read out of that. The removal rises with ISO while what is **left** stays roughly
+where base ISO's was — a print from ISO 25600 carries about the chroma noise of one from ISO 100,
+which is the property the stage exists for. And the luma moves by at most 0.08%, which is rounding:
+the stage does not touch it, by construction. The gate costs a few points rather than changing the
+answer: the same measurement on a real frame, `IMG_7794` at ISO 800 with the same stock and the same
+strength, takes out 59% of the linear chroma and 55% of the print's, against a flat field's 62%.
+A black-and-white stock never takes the stage, and at base ISO the strength is exactly zero.
+
 ## What it achieves
 
 `tools/check-iso-flatness.py` is the acceptance test, and it runs the whole ladder through the
