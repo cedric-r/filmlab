@@ -90,7 +90,8 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}"
           + (f", push {push:+d}" if push else ""))
-    for line in ratings.said(photo.name, push, photo, look):
+    # a frame on its own has no roll and so no log: the rating, if any, is the person's own request
+    for line in ratings.said(photo.name, push, photo, look, label="you asked for"):
         print(line)
 
     path = Path(out) if out else photo.with_name(

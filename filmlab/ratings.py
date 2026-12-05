@@ -69,20 +69,25 @@ def shot_at(frame_iso, box_iso) -> int | None:
     return int(round(math.log2(float(frame_iso) / float(box_iso))))
 
 
-def disagrees(logged: int, frame_iso, box_iso) -> str | None:
-    """A sentence when the log's rating and the frames' own ISO say different things."""
+def disagrees(logged: int, frame_iso, box_iso, label: str = "the log says") -> str | None:
+    """A sentence when the rating in hand and the frames' own ISO say different things.
+
+    `label` is whose rating it was: the roll's log, on a roll, or the person's own request when a
+    rating is given by hand -- the sentence should not blame a log that was never read.
+    """
     at = shot_at(frame_iso, box_iso)
     if at is None or at == int(logged or 0):
         return None
-    return (f"the log says {int(logged or 0):+d} stop(s), and the frames' own ISO "
+    return (f"{label} {int(logged or 0):+d} stop(s), and the frames' own ISO "
             f"({frame_iso:.0f} against a box speed of {box_iso:.0f}) says {at:+d}")
 
 
-def said(name: str, stops: int, raw, look) -> list[str]:
+def said(name: str, stops: int, raw, look, label: str = "the log says") -> list[str]:
     """Every sentence a rating deserves, ready to print: past the chart, or not what was shot."""
     out = []
     if (line := past_the_chart(getattr(look, "key", ""), stops)):
         out.append(f"  {name} {look.name}: {line}")
-    if raw is not None and (line := disagrees(stops, iso_of(raw), getattr(look, "iso", None))):
+    if raw is not None and (line := disagrees(stops, iso_of(raw), getattr(look, "iso", None),
+                                              label)):
         out.append(f"  {name}: {line}")
     return out
