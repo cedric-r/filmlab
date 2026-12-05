@@ -36,6 +36,10 @@ Point it at a folder of photographs and it works the rest out for itself.
   than a pile of images.
 - **It develops each roll with that stock.** Sixty-eight emulsions, from Kodachrome 25 to T-MAX
   P3200, each with its own curve, colour, grain and glow.
+- **It develops a roll the way it was rated.** A push or a pull is read from the roll's own log --
+  the line the camera writes beside the film and the exposures -- and carried to the print: the
+  shadows come down, the grain doubles at one stop and triples at two, and a highlight does not
+  move at all. [docs/engine.md](docs/engine.md) has the arithmetic and the measurements.
 - **Full resolution, one to one.** Every pixel of the frame — 5472 × 3648 from an EOS 6D — plus the
   smaller sizes the camera itself draws.
 - **It keeps the camera's data on every print** — make and model, the date to the

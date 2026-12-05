@@ -26,6 +26,12 @@ assumes ("nothing to interpolate"). At one to one a site holds *one* sample of
 these stages -- a change to the sampling, not to the developing -- and that
 demosaic is the one place in the engine with no mfilm to be right against.
 See `_demosaic`.
+
+**A push or a pull** is the roll's own, in whole stops: the print's toe comes down (a push) or up
+(a pull) in proportion to the stops and falls away squared towards the highlights, and the grain's
+strength rises by a factor that doubles at one stop and triples at two. Both are `fos_dev_push`'s
+numbers, the second from Kodak's motion picture guidance and labelled a transfer to C-41 and black
+and white. With no push both are the identity.
 """
 
 from __future__ import annotations
@@ -60,6 +66,44 @@ class Size(enum.IntEnum):
 SIZE_BIN = {Size.SMALL: 0, Size.MEDIUM: 3, Size.LARGE: 2, Size.FULL: 1}
 SIZE_NAMES = {Size.SMALL: "Small", Size.MEDIUM: "Medium", Size.LARGE: "Large",
               Size.FULL: "Full"}
+
+#: A push or a pull: the same stage mfilm's camera runs, `fos_dev_push`, from the same numbers.
+#:
+#: `PUSH_TOE` is what a stop moves the bottom of the print by, per channel, before the 60: mfilm has
+#: 0.04 red, 0.03 green and 0.02 blue, and a monochrome stock uses the green figure on all three so
+#: its print stays neutral. `PUSH_GRAIN` is the grain's own rise per stop: Kodak's motion picture
+#: guidance on ECN-2 gives additive granularity increases of about 10 to 12 units on stocks that sit
+#: near 4 to 5, so **one stop doubles the grain and two triple it** -- a transfer to C-41 and to
+#: black and white that both sides label untested. A pull has no source at all: it is the same
+#: mechanism with half the factor and the sign reversed, and labelled an assumption on both sides.
+PUSH_TOE = (0.04, 0.03, 0.02)
+PUSH_GRAIN = 1.00
+
+
+def push_tone(stops: int, mono: bool = False) -> np.ndarray | None:
+    """A push's tone: a 3 x 256 table of the print's own levels, or None for no push at all.
+
+    A push darkens the low half of the print, which is what a longer development's steeper toe
+    does, and the change falls away squared towards the top, so nothing happens at 255 whatever
+    the push. A pull is the same table with the sign of the stops, and gently.
+    """
+    if not stops:
+        return None
+    value = np.arange(256, dtype=np.float32)
+    f = np.float32(1.0) - value / np.float32(255.0)
+    tone = np.empty((3, 256), dtype=np.uint8)
+    for ch in range(3):
+        toe = PUSH_TOE[1] if mono else PUSH_TOE[ch]
+        moved = np.float32(toe) * np.float32(stops) * np.float32(60.0) * f * f
+        tone[ch] = np.clip(value - moved + np.float32(0.5), 0, 255).astype(np.uint8)
+    return tone
+
+
+def push_grain(stops: int) -> float:
+    """The grain the push leaves: 1 with none, doubling at one stop and tripling at two."""
+    if not stops:
+        return 1.0
+    return 1.0 + (PUSH_GRAIN if stops > 0 else PUSH_GRAIN * 0.5) * float(stops)
 
 
 def size_of(what) -> Size:
@@ -376,7 +420,7 @@ class Develop:
 
     def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
                  scan_key: float = SCAN_KEY, ev: float = 0.0,
-                 denoise: tuple | None = None, body=None):
+                 denoise: tuple | None = None, body=None, push: int = 0):
         self.frame = frame
         self._exif_tags = None      # the camera's tags: read once, not once per size
         self.look = look
@@ -385,6 +429,9 @@ class Develop:
         # profile (`filmlab.bodies`). None for both is the arithmetic as it was, byte for byte.
         self.denoise = denoise
         self.body = body
+        # the roll's own push or pull, in whole stops, clamped to the two the camera's setting has:
+        # 0 is the arithmetic as it was, byte for byte
+        self.push = max(-2, min(2, int(push or 0)))
         self.table = table if table is not None else Table.mixed(look)
         self.seed = (12345 + seed_frame * 7919) & 0xFFFFFFFF
         self.black16 = frame.black16
@@ -600,7 +647,11 @@ class Develop:
             else (self.frame.geom.crop_h // 2)
         clump = grain_clump(look, w, ref)
         q3, q2, q1, q0 = grain_taps(clump)
-        grain = grain_strength(look.grain, w, w_half, q3, q2, q1, q0)
+        # the push's own two: the toe as a table of the print's levels, and the grain's rise. With
+        # no push both are the identity and the print is what it was, byte for byte.
+        tone = push_tone(self.push, look.mono)
+        at = look.grain if not self.push else look.grain * push_grain(self.push)
+        grain = grain_strength(at, w, w_half, q3, q2, q1, q0)
         nf = 1 if look.mono else 4
         vx = 3 if q0 else 2 if q1 else 1 if q2 else 0
         hal = np.array(self.hal)[None, None, :]
@@ -648,6 +699,10 @@ class Develop:
                 glow = np.where(own > 0, np.maximum(glow - own, 0), glow)
                 base = base + ((glow[:, :, None] * hal) >> 8)
             out = np.clip(self.table.apply(cin_pos(base)), 0, 255).astype(np.uint8)
+            if tone is not None:
+                # mfilm's `push_apply`: after the look, before the grain, the same site
+                for ch in range(3):
+                    out[..., ch] = tone[ch][out[..., ch]]
 
             if not grain:
                 rgb[y0:y1] = out

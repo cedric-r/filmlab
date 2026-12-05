@@ -86,6 +86,7 @@ def main() -> int:
     failures += checked("the reading against mfilm", "check-develop.py")
     failures += checked("the print, byte for byte", "check-print.py")
     failures += checked("the exposure ladder", "check-ev.py")
+    failures += checked("a push and a pull", "check-push.py")
     failures += checked("the film supply on a card", "check-supply.py")
     failures += checked("the controls that are drawn", "probe-ui.py")
     failures += checked("the camera data on a print", "check-exif.py")

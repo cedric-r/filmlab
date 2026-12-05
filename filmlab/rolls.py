@@ -59,6 +59,7 @@ class Roll:
     number: str
     film: str
     exposures: int = 36
+    push: int = 0               # whole stops, -2 to +2: the roll was pushed (+) or pulled (-)
     loaded: str = ""
     frames: list[Exposure] = field(default_factory=list)
     rewound: str = ""
@@ -93,9 +94,10 @@ class Roll:
         return f"ROLL_{self.number}_contact.jpg"
 
     def record(self, film_key: str | None = None) -> dict:
-        """What goes in `.filmlab.json`: Darkrooms' own two keys, and ours."""
+        """What goes in `.filmlab.json`: Darkrooms' own two keys, and ours -- the roll's push."""
         return {"roll": f"{self.number}|{self.loaded}".rstrip("|"),
-                "film": film_key or self.film}
+                "film": film_key or self.film,
+                "push": self.push}
 
 
 def read_roll(path) -> Roll | None:
@@ -131,7 +133,15 @@ def read_roll(path) -> Roll | None:
         exposures = int(head.get("exposures", len(frames) or 36))
     except ValueError:
         exposures = len(frames) or 36
+    # `push = <stops>` is the line the camera writes on the card when the roll is rated off its box
+    # speed. It is the roll's own, so it stays with the roll: a roll developed weeks later develops
+    # as it was shot.
+    try:
+        push = int(head.get("push", 0))
+    except ValueError:
+        push = 0
     return Roll(number=head["roll"], film=head["film"], exposures=exposures,
+                push=max(-2, min(2, push)),
                 loaded=head.get("loaded", ""), frames=frames, rewound=rewound,
                 where=path)
 

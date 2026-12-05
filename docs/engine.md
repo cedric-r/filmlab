@@ -179,6 +179,44 @@ The strength comes from the photographer's own measurement (`filmlab/bodies.py`,
 `filmlab --calibrate`), and the reach is a property of this pipeline, fitted on the 6D against
 Darkrooms' own prints — see [calibration.md](calibration.md) for the numbers and the trade-off.
 
+## A push and a pull, from the roll's own line
+
+A push is film rated above its box speed and developed longer; a pull is rated below and developed
+shorter. M-Film's camera carries it per roll: `filmroll.push` is an index from 0 to 4 for minus two
+to plus two stops, and on loading a roll the card's roll log gains a line `push = <stops>` beside
+`film =` and `exposures =`, which the darkroom reads back with the roll. filmlab reads the same line
+from the same log and carries it to the print, so a roll developed weeks later develops as it was
+shot.
+
+Two things happen to the print, and they are `fos_dev_push`'s own numbers:
+
+* **the toe** -- a 3 x 256 table of print levels, `moved = toe * stops * 60 * (1 - v/255)^2` taken
+  off the value and clamped. `toe` is 0.04 red, 0.03 green, 0.02 blue, and a monochrome stock uses
+  the green figure on all three so its print stays neutral. The change falls away squared towards
+  the top, so a highlight does not move at all.
+* **the grain** -- its strength multiplied by `1 + 1.00 * stops` for a push and `1 + 0.5 * stops`
+  for a pull: one stop doubles the grain, two triple it. That is Kodak's motion picture guidance on
+  ECN-2, where push processing and underexposure give additive granularity increases of about 10 to
+  12 units on stocks that sit near 4 to 5; the transfer to C-41 and to black and white is untested,
+  and both sides label it so. A pull has no published source at all and is the same mechanism with
+  half the factor, labelled an assumption.
+
+With no push both are the identity and the print is byte for byte what it was: `check-push.py`
+makes that claim by running it, at Small and at Large, on a real frame. The print, `IMG_7794`, Portra
+400, against the same frame with no push:
+
+| push | shadows | mid tones | highlights | fine texture, Small | fine texture, Large |
+|---|---|---|---|---|---|
+| +1 | -1.42 | -0.56 | +0.00 | +2.5% | **+39.5%** |
+| +2 | -2.84 | -1.08 | -0.06 | +5.9% | **+88.3%** |
+| -1 | +1.41 | +0.56 | -0.00 | -1.1% | -13.6% |
+
+The camera's own measurement of the 720 print reads -1.50, -0.65 and +5.0% at a push of one, and the
+tonal moves agree to a couple of tenths, which is what the same formula on the same kind of frame
+should do. The texture figure is much larger at Large, which is what doubling the grain should look
+like where the print resolves grain at all: the 720 screen print resolves little, by design, so a
+push measured only there understates itself.
+
 ## Tracking mfilm
 
 **The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not
