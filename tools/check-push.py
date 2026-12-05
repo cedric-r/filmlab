@@ -264,6 +264,43 @@ def main() -> int:
           bool(ratings.said("ROLL_042", 2, FRAME, stocks["hp5"])),
           "; ".join(ratings.said("ROLL_042", 2, FRAME, stocks["hp5"]))[:90])
 
+    # ---- 7. the rating is the folder's, not the sensor's ---------------------------------
+    # the mistake this rules out is the plausible one: sizing the push from the ISO the frames
+    # were shot at. On the two frames below that would give -2 and +2 where the rolls say 0 and
+    # +2, so a card whose log is silent must print exactly what a plain develop prints.
+    wedge = Path.home() / "workspace" / "wedges" / "6D" / "raw"
+    look = stocks[COLOUR]
+    table = shipment.of(look)
+    for name, logged, want in (("IMG_7531.CR2", 0, 0), ("IMG_7522.CR2", 2, 2)):
+        raw = wedge / name
+        if not raw.is_file():
+            continue
+        card = Path(tempfile.mkdtemp(prefix=f"filmlab-rating-{logged:+d}-".replace("+", "p").replace("-", "m")))
+        shutil.copy(raw, card / name)
+        (card / "ROLL_042.TXT").write_text(
+            "# ML film mode roll log (filmroll module)\n"
+            f"roll = 042\nfilm = {COLOUR}\nexposures = 1\npush = {logged}\n"
+            "loaded = 2026-12-06 09:00:00\n1 " + name + " 09:01 f/5.6\n")
+        out = card / "prints"
+        folder_mod.process(card, out=out, size=Size.SMALL, tables=VERIFY / "tables-shipped",
+                           scan_key=SCAN_KEY_DARKROOMS, jobs=1)
+        made = sorted(out.rglob("*.jpg"))
+        if not made:
+            check(f"a card logged at {logged:+d} develops", False, "no print")
+            continue
+        # both sides through the same encoder and the same writer, so the comparison is of
+        # files and not of a JPEG's loss against an array -- which can never agree
+        reference_path = card / "reference.jpg"
+        Develop(Frame(raw), look, table, scan_key=SCAN_KEY_DARKROOMS,
+                push=want).save_jpeg(reference_path, Size.SMALL)
+        same = (hashlib.sha256(made[0].read_bytes()).hexdigest()
+                == hashlib.sha256(reference_path.read_bytes()).hexdigest())
+        check(f"a card logged at {logged:+d} on a frame shot at ISO "
+              f"{Develop(Frame(raw), look, table, scan_key=SCAN_KEY_DARKROOMS).frame_iso():.0f} "
+              f"writes the very file a {want:+d} develop writes",
+              same,
+              f"{made[0].name} {'is' if same else 'is NOT'} Develop(push={want:+d})")
+
     print(f"\n  {'all good' if not bad else f'{bad} failed of {good + bad}'}")
     return 0 if not bad else 1
 
