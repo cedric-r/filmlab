@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import ratings
 from .bodies import for_frame
 from .engine import Shipment, load_stocks
 from .engine.table import shipped_or_none
@@ -326,6 +327,11 @@ def develop_roll(roll: Roll, look, raws: Path, into: Path, size=Size.FULL, table
     else:
         shipment = Shipment(tables) if tables else None
         table = shipment.of(look) if shipment is not None else None
+        # a rating past the maker's chart, or one the frames' own tags contradict, is said before
+        # the run rather than after it: it changes how the frames are read
+        for line in ratings.said(f"ROLL_{roll.number}", roll.push, Path(todo[0][0]), look):
+            print(line)
+
         for i, (raw, out, _, _, _, _, push) in enumerate(todo, 1):
             if stop is not None and stop():
                 print(f"    stopped: {len(todo) - i + 1} frame(s) not started")

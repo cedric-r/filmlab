@@ -20,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import ratings
 from .bodies import for_frame
 from .engine import Shipment
 from .engine.table import shipped_or_none, load_stocks
@@ -89,6 +90,8 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}"
           + (f", push {push:+d}" if push else ""))
+    for line in ratings.said(photo.name, push, photo, look):
+        print(line)
 
     path = Path(out) if out else photo.with_name(
         f"{photo.stem}-{look.key}-{SIZE_NAMES[size].lower()}.jpg")

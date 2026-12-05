@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT))
 #: push's and nothing else -- the camera's own 720 print has no denoise either
 os.environ["FILMLAB_BODIES"] = tempfile.mkdtemp(prefix="filmlab-push-nobody-")
 
-from filmlab import rolls                                            # noqa: E402
+from filmlab import ratings, rolls                                            # noqa: E402
 from filmlab.engine import Shipment, noise, load_stocks              # noqa: E402
 from filmlab.engine.develop import (PUSH_GRAIN, PUSH_TOE, SCAN_KEY_DARKROOMS,  # noqa: E402
                                     Develop, Size, push_grain, push_tone)
@@ -242,6 +242,27 @@ def main() -> int:
               abs(float(luma(got).mean()) - float(luma(naive).mean())) > 0.5,
               f"{float(luma(got).mean()):.2f} against a plain print's "
               f"{float(luma(naive).mean()):.2f}")
+
+    # ---- 6. the rating, against the maker's chart and against the frames themselves --------
+    print("\n  ---- the rating, said out loud ----")
+    box = float(look.iso)
+    shot = ratings.iso_of(FRAME)
+    check("a frame's ISO is read from its own tags", shot == 800.0, f"ISO {shot:.0f}")
+    check("so the frames say they were shot a stop above Portra 400's box speed",
+          ratings.shot_at(shot, box) == 1, f"{ratings.shot_at(shot, box):+d} stop(s)")
+    check("a log of one stop and frames of one stop agree",
+          ratings.disagrees(1, shot, box) is None)
+    check("a log of box speed against those frames does not agree",
+          "says +1" in (ratings.disagrees(0, shot, box) or ""),
+          ratings.disagrees(0, shot, box) or "")
+    check("a rating past a maker's chart is said",
+          ratings.past_the_chart("hp5", 4) is not None, ratings.past_the_chart("hp5", 4) or "")
+    check("one inside it is not", ratings.past_the_chart("hp5", 2) is None)
+    check("and a stock with no published range is never invented one",
+          ratings.past_the_chart("portra400", 2) is None)
+    check("a roll's folder says it before the run, not after",
+          bool(ratings.said("ROLL_042", 2, FRAME, stocks["hp5"])),
+          "; ".join(ratings.said("ROLL_042", 2, FRAME, stocks["hp5"]))[:90])
 
     print(f"\n  {'all good' if not bad else f'{bad} failed of {good + bad}'}")
     return 0 if not bad else 1

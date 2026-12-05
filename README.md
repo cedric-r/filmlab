@@ -40,6 +40,10 @@ Point it at a folder of photographs and it works the rest out for itself.
   the line the camera writes beside the film and the exposures -- and carried to the print: the
   shadows come down, the grain doubles at one stop and triples at two, and a highlight does not
   move at all. [docs/engine.md](docs/engine.md) has the arithmetic and the measurements.
+- **It checks a rating rather than trusting it.** Because the camera's ISO moves with the rating,
+  the frames' own tags say what they were shot at — so a roll's log can be held against them. And
+  where a maker publishes how far a stock will go, a rating past that chart is named, with the
+  sheet it came from.
 - **Full resolution, one to one.** Every pixel of the frame — 5472 × 3648 from an EOS 6D — plus the
   smaller sizes the camera itself draws.
 - **It keeps the camera's data on every print** — make and model, the date to the

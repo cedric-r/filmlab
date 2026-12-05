@@ -211,6 +211,17 @@ makes that claim by running it, at Small and at Large, on a real frame. The prin
 | +2 | -2.84 | -1.08 | -0.06 | +5.9% | **+88.3%** |
 | -1 | +1.41 | +0.56 | -0.00 | -1.1% | -13.6% |
 
+**The rating is checked rather than trusted.** The camera now rates a film by moving its ISO, so
+the raw's own ISO *is* the rated speed: a roll's `push = <stops>` can therefore be held against the
+frames beside it. `filmlab/ratings.py` reads `ISOSpeedRatings` from the first frame and says when the
+log and the shoot disagree. That check was not possible while the camera carried the rating as
+exposure compensation and left the ISO at box speed, and it is the reason to prefer the newer route.
+
+Where a maker publishes how far a stock will go -- Ilford charts HP5 Plus to EI 3200 from its 400 box
+speed -- a rating past that chart is named, with the sheet it came from. Only stocks with a published
+figure are in that table: the other sixty-seven have none, on purpose, because an invented limit is a
+number nobody measured.
+
 The camera's own measurement of the 720 print reads -1.50, -0.65 and +5.0% at a push of one, and the
 tonal moves agree to a couple of tenths, which is what the same formula on the same kind of frame
 should do. The texture figure is much larger at Large, which is what doubling the grain should look
