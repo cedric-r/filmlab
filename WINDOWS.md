@@ -56,7 +56,15 @@ that runs it.
     py -3.10 -m venv C:\path\to\build\venv
     C:\path\to\build\venv\Scripts\python -m pip install pyinstaller filmlab-0.0.1-py3-none-any.whl
     C:\path\to\build\venv\Scripts\python -m PyInstaller --noconfirm --windowed ^
-        --name filmlab --collect-all filmlab packaging\run_filmlab.py
+        --name filmlab --icon filmlab.ico --collect-all filmlab packaging\run_filmlab.py
+
+Then put the release note inside the folder before zipping it:
+
+      copy /y packaging\READ-ME.txt dist\filmlab\READ-ME.txt
+      tar -a -c -f dist\filmlab-windows-x64.zip -C dist filmlab
+
+A person who unzips the release gets the READ-ME beside `filmlab.exe`, so the app explains
+  itself on the first screen.
 
 `packaging\run_filmlab.py` is the one line `filmlab`'s own console script runs, because
 PyInstaller freezes a script rather than a module. `--collect-all filmlab` is the flag

@@ -1,0 +1,99 @@
+filmlab — the portable Windows build
+====================================
+
+To run it
+---------
+Unzip anywhere, then double-click
+
+    filmlab\filmlab.exe
+
+It needs nothing installed: Qt, Python and the 68 film tables are all inside that folder. The
+first start takes a few seconds while it unpacks itself. Do not move filmlab.exe out of its folder —
+the folder beside it holds everything it needs.
+
+You can also drop things on it:
+
+    a folder of photographs   ->  opens that folder
+    a single .CR2             ->  opens the folder the photograph is in
+
+Windows will ask for permission the first time, because it is an unsigned program.
+"More info", then "Run anyway".
+
+A roll develops the way it was rated
+------------------------------------
+M-Film's camera writes a roll's push or pull on the card with the roll — `push = <stops>`
+beside the film and the exposures — and this program reads that line and applies it to the
+print: the shadows come down, the grain doubles at one stop and triples at two, and a
+highlight does not move at all.
+
+There is no control for it here, on purpose. The rating is chosen in the camera, by the ISO
+and the light together, and a control here could put a push on a film that never selected
+one. `--push <stops>` exists for measuring a frame at a rating its roll never had, and
+nothing else:
+
+    filmlab\filmlab.exe --develop frame.CR2 --film portra400 --print full --push 1
+
+Your camera's own noise
+-----------------------
+A sensor adds noise, and how much depends on the camera and the ISO. The chromatic half of it
+is not the film's — film's grain is grey by construction — so it is taken out of the print,
+sized by a measurement of that particular camera. FilmLab ships no profile and invents none
+for a body nobody has measured:
+
+    filmlab\filmlab.exe --calibrate D:\calibration     a plain surface, one frame per ISO
+    filmlab\filmlab.exe --bodies                    what is measured, and what it implies
+
+The window asks the same thing itself, the first time you load rolls from a camera it has not
+measured, and can take the shots and measure them. With no profile there is no denoise at all,
+and the prints are byte for byte what they would have been without the stage.
+
+A plain, evenly lit surface filling the frame, one frame at each ISO you use, is all the
+calibration needs. Two ISOs is the minimum; six or eight across your range is plenty.
+
+The film supply on a card
+-------------------------
+The camera's Ultra film mode loads only the film the card says is in its supply, and each can
+of it once. That is a text file on the card, ML/FILMSUP.TXT, and this program writes it.
+
+Open a card and click "The film supply" beside the source on the rolls screen, or start on a
+card directly:
+
+    filmlab\filmlab.exe --card E:\
+
+The screen shows what the card says, can size by can size, and what is left of each. It also
+reads ML/FILMSUP.USE, the camera's own record of what it has spent, and it says out loud any
+line the camera would pass over — a film key it does not know, or a can size the shelf cannot
+offer. Writing an order replaces the list and then deletes the spent record, because a new
+order starts from nothing spent.
+
+Unmount the card from the camera before writing to it, and never edit those two files by hand
+on a card the camera has mounted.
+
+If it misbehaves
+----------------
+A windowed program has no console, so nothing it would have printed can be read. It writes
+what it was asked to do, and anything that went wrong, to
+
+    %TEMP%\filmlab.log
+
+which for you is C:\Users\cedric\AppData\Local\Temp\filmlab.log. The last lines are the
+interesting ones. A develop that appears to do nothing writes there too, including the reason
+if a worker of the parallel run dies.
+
+Here on the command line
+------------------------
+    filmlab\filmlab.exe --films                       the 68 stocks, their keys and their speeds
+    filmlab\filmlab.exe --develop frame.CR2 --film portra400 --print full --out print.jpg
+    filmlab\filmlab.exe --help
+
+What is in here
+---------------
+    filmlab\filmlab.exe          the program
+    filmlab\_internal\   its Python, its Qt and the 68 film tables
+    READ-ME.txt       this
+
+Where it comes from
+-------------------
+https://github.com/cedric-r/filmlab — GPL-2.0-or-later. The engine is M-Film's own
+arithmetic and the 68 colour tables are the ones M-Film ships; M-Film's camera side is
+GPL-2.0 too. The negative is the camera's; everything after it is arithmetic you can read.
