@@ -201,6 +201,11 @@ Two things happen to the print, and they are `fos_dev_push`'s own numbers:
   and both sides label it so. A pull has no published source at all and is the same mechanism with
   half the factor, labelled an assumption.
 
+The rating is on the print as well as applied to it: the comment reads
+`Film: Kodak Portra 400 (portra400), ISO 400, push +1`, so a pushed frame opened a year later
+says what was done to it rather than leaving it to be inferred from the ISO alone. The rolls
+screen says the same words on the roll's own card.
+
 With no push both are the identity and the print is byte for byte what it was: `check-push.py`
 makes that claim by running it, at Small and at Large, on a real frame. The print, `IMG_7794`, Portra
 400, against the same frame with no push:

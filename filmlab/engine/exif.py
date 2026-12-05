@@ -196,7 +196,7 @@ def _utf16(text: str) -> bytes:
 
 
 def _print_entries(tags, film: str, width: int, height: int, software: str,
-                   key: str, iso: int):
+                   key: str, iso: int, push: int = 0):
     """What goes on the print: the camera's photographic tags, and ours where they differ."""
     ifd0: list[tuple[int, int, object]] = []
     exif: list[tuple[int, int, object]] = []
@@ -230,6 +230,10 @@ def _print_entries(tags, film: str, width: int, height: int, software: str,
         # the film again, where a viewer with no description column will still show it: the
         # key is in here too, so a program can look the stock up rather than read a name
         said = f"Film: {film} ({key})" + (f", ISO {iso}" if iso else "")
+        if push:
+            # the roll's rating beside the box speed, so a print developed at a rating says
+            # which: a pushed frame opened a year later explains itself
+            said += f", push {push:+d}" if push > 0 else f", pull {push:+d}"
         ifd0.append((XP_KEYWORDS, BYTE, _utf16(film)))
         exif.append((USER_COMMENT, UNDEFINED, b"ASCII\x00\x00\x00" + said.encode("ascii", "replace")))
     return ifd0, exif
@@ -282,12 +286,12 @@ def build(ifd0: list[tuple[int, int, object]], exif: list[tuple[int, int, object
 
 
 def for_print(tags, film: str, width: int, height: int, software: str = "filmlab",
-              key: str = "", iso: int = 0) -> bytes:
+              key: str = "", iso: int = 0, push: int = 0) -> bytes:
     """The APP1 block for a print of ``width`` by ``height``, made of the camera's ``tags``.
 
     ``b"Exif\0\0"`` is part of it: Pillow is handed raw bytes for a JPEG, and without the
     marker it writes nothing at all -- the save succeeds and the print has no metadata, which
     is the sort of failure that only a read-back finds.
     """
-    ifd0, exif = _print_entries(tags, film, width, height, software, key, iso)
+    ifd0, exif = _print_entries(tags, film, width, height, software, key, iso, push)
     return b"Exif\x00\x00" + build(ifd0, exif)

@@ -214,6 +214,22 @@ if photo.is_file():
        f"the command line writes the camera's tags too: {len(cli)} tags, exit {done.returncode}")
     print(f"  the command line's print: {len(cli)} tags")
 
+    # --- 6. the roll's rating, in the comment ------------------------------
+    # the same words the rolls screen puts on a card, so a print and the card that made it
+    # cannot disagree about what was done
+    for stops, want in ((0, None), (1, "push +1"), (-2, "pull -2")):
+        rated = out / f"push{stops:+d}.jpg".replace("+", "p").replace("-", "m")
+        args = [sys.executable, "-m", "filmlab", "--develop", str(photo),
+                "--film", "cinestill800t", "--print", "small", "--out", str(rated)]
+        if stops:
+            args += ["--push", str(stops)]
+        subprocess.run(args, cwd=HERE, capture_output=True, text=True)
+        got = tags_of(rated) if rated.exists() else {}
+        raw = got.get(0x9286) or b""
+        line = raw[8:].decode("ascii", "replace") if raw[:5] == b"ASCII" else ""
+        good = (want in line) if want else ("push" not in line and "pull" not in line)
+        ok(good, f"userComment at {stops:+d} stops: {line!r}")
+
 if FAILED:
     print(f"\ncheck-exif: {len(FAILED)} failed")
     for f in FAILED[:10]:

@@ -25,11 +25,12 @@ sys.path.insert(0, str(REPO))
 
 from PySide6.QtCore import QUrl                                   # noqa: E402
 from PySide6.QtGui import QDesktopServices                        # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog           # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel   # noqa: E402
 
 from filmlab import theme                                          # noqa: E402
 from filmlab.app import ROUTES, MainWindow                         # noqa: E402
 from filmlab.model import Roll, Stock                              # noqa: E402
+from filmlab.screens.rolls import RollCard                          # noqa: E402
 
 FAILED: list[str] = []
 
@@ -81,6 +82,19 @@ for n, tone in (("01_IMG_7794.jpg", 60), ("02_IMG_7795.jpg", 200)):
 roll = Roll(stock=Stock("cinestill800t", "CineStill 800T", "CineStill", 800, "cine"),
             folder="Nov1129 CineStill800T", date="ROLL 108  ·  29 NOV 2026",
             frames=2, total=36, developed=True)
+
+# a roll's card says how the roll was rated, and a roll at box speed says nothing about it
+for rated, want in ((1, "push +1"), (-1, "pull -1"), (0, None)):
+    card = RollCard(Roll(stock=Stock("portra400", "Kodak Portra 400", "Kodak", 400, "colour"),
+                         folder="Dec1205 KodakPortra400", date="ROLL 042  ·  5 DEC 2026",
+                         frames=1, total=36, push=rated))
+    app.processEvents()
+    said = [w.text() for w in card.findChildren(QLabel)
+            if "push" in w.text() or "pull" in w.text()]
+    if want:
+        ok(any(want in s for s in said), f"a roll rated {rated:+d} says so on its card: {said}")
+    else:
+        ok(not said, f"a roll at box speed says nothing about a rating: {said}")
 win.lights.show_lights([roll], {"Nov1129 CineStill800T": {
     "paths": [str(prints / "01_IMG_7794.jpg"), str(prints / "02_IMG_7795.jpg")],
     "number": None, "ours": True, "at": 0}})

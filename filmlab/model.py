@@ -47,6 +47,7 @@ class Roll:
     total: int                  # the roll's capacity
     raw_bytes: int = 0
     badge: str = "No roll log"  # or "In the camera"
+    push: int = 0               # whole stops the roll was rated off its box speed, -2 to +2
     loose: bool = False         # frames with no roll log beside them
     selected: bool = False
     developed: bool = False     # its prints are already on disk
@@ -63,6 +64,10 @@ class Roll:
         if size:
             bits.append(size)
         bits += [self.stock.process, f"ISO {self.stock.iso}"]
+        if self.push:
+            # the roll's own rating, in the words the print's comment uses: a pull of one stop
+            # is minus one, and says so
+            bits.append(f"push {self.push:+d}" if self.push > 0 else f"pull {self.push:+d}")
         return "  ·  ".join(b for b in bits if b)
 
 

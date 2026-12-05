@@ -261,6 +261,7 @@ def scan(root, dest: str | None = None) -> tuple[Source, list[Roll], dict[str, d
             stock=stock,
             folder=entry["name"] if entry else record.dated_name(_short(stock)),
             date=_caption(record),
+            push=getattr(record, "push", 0),
             frames=len(record.frames),
             total=record.exposures,
             raw_bytes=raw,

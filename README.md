@@ -47,8 +47,8 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **Full resolution, one to one.** Every pixel of the frame — 5472 × 3648 from an EOS 6D — plus the
   smaller sizes the camera itself draws.
 - **It keeps the camera's data on every print** — make and model, the date to the
-  sub-second, shutter, aperture, ISO and the lens — and the film itself, by name and by
-  key, in the comment and in the tags. A print opened a year later still says what made
+  sub-second, shutter, aperture, ISO and the lens — and the film itself, by name, by key,
+  and with the roll's push or pull, in the comment and in the tags. A print opened a year later still says what made
   it and what it was made of.
 - **It prints a contact sheet** and writes the record of what it developed beside the prints, so
   the folder describes itself a year later.
