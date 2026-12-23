@@ -55,7 +55,7 @@ def list_films() -> int:
 
 
 def develop(photo, film, size="large", out=None, tables=None, quality=92,
-            scan_key: float = SCAN_KEY_DARKROOMS, push: int = 0) -> int:
+            scan_key: float = SCAN_KEY_DARKROOMS, push: int = 0, stretch: bool = False) -> int:
     photo = Path(photo)
     if not photo.is_file():
         print(f"  no such file: {photo}")
@@ -85,11 +85,11 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
 
     # this camera's own measurement, if the photographer has made one: the chroma
     # denoise is sized by it, and with no profile there is no denoise at all
-    dev = Develop(frame, look, table, scan_key=scan_key, body=for_frame(photo), push=push)
+    dev = Develop(frame, look, table, scan_key=scan_key, body=for_frame(photo), push=push, stretch=stretch)
     w, h = dev.print_size(size)
     print(f"  {photo.name}: {frame.name}, {look.name} ({look.iso})")
     print(f"  {SIZE_NAMES[size]}, bin {SIZE_BIN[size]}: {w}x{h}"
-          + (f", push {push:+d}" if push else ""))
+          + (f", push {push:+d}" if push else "") + (", auto levels" if stretch else ""))
     # a frame on its own has no roll and so no log: the rating, if any, is the person's own request
     for line in ratings.said(photo.name, push, photo, look, label="you asked for"):
         print(line)
@@ -108,7 +108,7 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
 
 def process_folder(folder, out=None, film=None, size="full", tables=None,
                    scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
-                   jobs: int | None = None, push: int | None = None) -> int:
+                   jobs: int | None = None, push: int | None = None, stretch: bool = False) -> int:
     """A whole folder of photographs: every roll its records describe.
 
     `film` is only ever for frames no record names, because a record always knows
@@ -118,7 +118,7 @@ def process_folder(folder, out=None, film=None, size="full", tables=None,
     from .folder import process
 
     process(Path(folder), out=out, film=film, size=size, tables=tables,
-            scan_key=scan_key, quality=quality, jobs=jobs, push=push)
+            scan_key=scan_key, quality=quality, jobs=jobs, push=push, stretch=stretch)
     return 0
 
 
@@ -145,6 +145,10 @@ def main(argv=None) -> int:
                     help="a push (+) or a pull (-) in whole stops, -2 to +2, overriding the"
                          " roll's own: a roll's log says how it was shot, and this is for"
                          " measuring a frame at a rating its roll never had")
+    ap.add_argument("--stretch", action="store_true",
+                    help="auto levels: stretch the print to its own black and white points,"
+                         " as a printer would set them (default: off, which is mfilm's"
+                         " arithmetic byte for byte)")
     ap.add_argument("--key", choices=("darkrooms", "mfilm"), default="darkrooms",
                     help="which scanner key to develop with: the desktop's 0.105, or"
                          " mfilm's own 0.11 (default darkrooms)")
@@ -165,11 +169,11 @@ def main(argv=None) -> int:
             return process_folder(where, out=args.out, film=args.film,
                                   size=args.print_size or "full", tables=args.tables,
                                   scan_key=key, quality=args.quality, jobs=args.jobs,
-                                  push=args.push)
+                                  push=args.push, stretch=args.stretch)
         return develop(args.develop, args.film or DEFAULT_FILM,
                        args.print_size or "large", out=args.out,
                        tables=args.tables, quality=args.quality, scan_key=key,
-                       push=args.push or 0)
+                       push=args.push or 0, stretch=args.stretch)
     ap.print_help()
     return 0
 

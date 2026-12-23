@@ -164,6 +164,13 @@ BLOCK_ROWS = 16
 # that it is one constant exposure, the same on two frames, can be.
 SCAN_KEY = 0.11                         # mfilm's: the arithmetic the engine is verified at
 SCAN_KEY_DARKROOMS = 0.105              # Darkrooms': what its own prints are matched at
+
+#: Auto levels: the share of the print's own pixels allowed to clip at each end, and
+#: the most it may stretch by. Off by default -- with no stretch the print is what
+#: it was, byte for byte -- and it is not mfilm's arithmetic: neither the camera
+#: nor the desktop has this stage.
+STRETCH_CLIP = 0.001
+STRETCH_GAIN_MAX = 4.0
 GRAIN_TAP = np.array([
     [256, 256, 256, 256, 256, 256, 254, 252, 246, 242, 238, 236, 232, 228, 216, 206,
      200, 200, 192, 190, 182, 174, 172, 170, 166, 162, 156, 150, 144, 138, 134, 132,
@@ -420,7 +427,8 @@ class Develop:
 
     def __init__(self, frame, look: Look, table: Table | None = None, seed_frame: int = 1,
                  scan_key: float = SCAN_KEY, ev: float = 0.0,
-                 denoise: tuple | None = None, body=None, push: int = 0):
+                 denoise: tuple | None = None, body=None, push: int = 0,
+                 stretch: bool = False):
         self.frame = frame
         self._exif_tags = None      # the camera's tags: read once, not once per size
         self.look = look
@@ -432,6 +440,10 @@ class Develop:
         # the roll's own push or pull, in whole stops, clamped to the two the camera's setting has:
         # 0 is the arithmetic as it was, byte for byte
         self.push = max(-2, min(2, int(push or 0)))
+        # auto levels: the print's own black and white points, stretched to the full range
+        # as a printer would set them. False is the arithmetic as it was, byte for byte.
+        self.stretch = bool(stretch)
+        self._levels = None       # (black point, gain) from the screen print, measured once
         self.table = table if table is not None else Table.mixed(look)
         self.seed = (12345 + seed_frame * 7919) & 0xFFFFFFFF
         self.black16 = frame.black16
@@ -907,8 +919,10 @@ class Develop:
         """
         if SIZE_BIN[size_of(size)] == 0:
             # the camera's own screen print has no softening stage at all
-            return self._picture_screen()
-        return self._apply(self.linear(size))
+            img = self._picture_screen()
+        else:
+            img = self._apply(self.linear(size))
+        return self._stretched(img) if self.stretch else img
 
     def frame_iso(self) -> float | None:
         """The ISO the frame was shot at -- which is what a profile's curve is read at.
@@ -1034,6 +1048,41 @@ class Develop:
             grow = g0 * (8 - fy)[:, None] + g1 * fy[:, None]
             gx, fx = gx[g.ox0:g.ox0 + w], fx[g.ox0:g.ox0 + w]
         return self._finish(lin, grow, gx, fx, _vignette(w), _vignette(480))
+
+    def _levels_of(self, img: np.ndarray) -> tuple[float, float] | None:
+        """(black point, gain) from a print's own luminance, or None if it has no spread.
+
+        The black point is the luminance below which `STRETCH_CLIP` of the picture lies; the
+        gain takes the bright end of that span to white, capped at `STRETCH_GAIN_MAX` so a
+        frame with almost nothing in it cannot be wrung out into noise.
+        """
+        y = (0.2126 * img[..., 0].astype(np.float64) + 0.7152 * img[..., 1].astype(np.float64)
+             + 0.0722 * img[..., 2].astype(np.float64))
+        lo, hi = np.percentile(y, [STRETCH_CLIP * 100.0, 100.0 - STRETCH_CLIP * 100.0])
+        if hi - lo < 1.0:
+            return None
+        return float(lo), float(min(255.0 / float(hi - lo), STRETCH_GAIN_MAX))
+
+    def stretch_levels(self) -> tuple[float, float]:
+        """The print's black point and gain -- the same numbers at every size.
+
+        Measured on the 720 x 480 screen print, which is the size the scanner's key is
+        measured on too: the picture's own histogram decides the levels once, and the
+        Large and Full prints are cut by those numbers rather than by their own.
+        """
+        if self._levels is None:
+            self._levels = self._levels_of(self._picture_screen()) or (0.0, 1.0)
+        return self._levels
+
+    def _stretched(self, img: np.ndarray) -> np.ndarray:
+        """Auto levels: every channel through one straight line, `(v - black) * gain`."""
+        if self._levels is None and img.shape[0] == 480:
+            self._levels = self._levels_of(img) or (0.0, 1.0)
+        lo, gain = self.stretch_levels()
+        if lo == 0.0 and gain == 1.0:
+            return img
+        out = (img.astype(np.float32) - np.float32(lo)) * np.float32(gain)
+        return np.clip(out + np.float32(0.5), 0, 255).astype(np.uint8)
 
     def save_jpeg(self, path, size=Size.LARGE, quality: int = 92):
         """The file mfilm writes: JPEG, quality 92, 4:2:0, sRGB -- with the camera's EXIF.

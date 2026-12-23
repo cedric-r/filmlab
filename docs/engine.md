@@ -233,6 +233,36 @@ should do. The texture figure is much larger at Large, which is what doubling th
 like where the print resolves grain at all: the 720 screen print resolves little, by design, so a
 push measured only there understates itself.
 
+## Auto levels, off unless asked for
+
+A print comes off the finish table with the film's own ceiling on its whites -- 238 on a real
+frame, not 255 -- and a frame shot on a flat subject can sit in a band half that wide. A printer
+does not leave it there: it sets the black point of the negative it was given, and the white point
+of the same negative. That is all this stage is, and it is one straight line per channel:
+
+    (v - black) * gain
+
+* **black** is the luminance below which `STRETCH_CLIP` (0.1 per cent) of the picture lies;
+* **gain** takes the bright end of the same span to 255, capped at `STRETCH_GAIN_MAX` (4x) so a
+  frame with almost nothing in it cannot be wrung out into noise;
+* both are measured **once, on the 720 x 480 screen print** -- the same place the scanner's key is
+  measured -- so Small, Medium, Large and Full are cut by the same numbers rather than each by its
+  own. The binding is per channel, so the ends a print reaches are its channels' own.
+
+**It is not mfilm's arithmetic, and neither the camera nor the desktop has it.** That is why it is
+off by default, and the first thing `tools/check-stretch.py` asserts is the pinned print: with no
+`stretch` the print is byte for byte what it was. Where it does move a print it moves *away* from
+Darkrooms, which has no such stage; the trade is stated rather than hidden.
+
+| frame | black | gain | mean | p50 | p99.9 |
+|---|---|---|---|---|---|
+| IMG_7794, CineStill 800T, a window (range 9-238) | 7.44 | **1.105x** | 104.8 -> 107.6 | 85.5 -> 86.3 | 238.3 -> 254.8 |
+| IMG_7522, Portra 400, a flat target (range 41-159) | 35.40 | **2.022x** | 105.6 -> 141.9 | -- | 161.5 -> 248.1 |
+
+On the command line `--develop frame.CR2 --stretch`; in the window **Auto levels**, with the other
+tick rows in the develop panel. It cannot be recorded on the print: the EXIF has no field for it,
+and a scan knows nothing of what was done to it afterwards.
+
 ## Tracking mfilm
 
 **The reference is Cedric's fork, `cedric-r/mfilm-canon-film-simulation`, not

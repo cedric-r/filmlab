@@ -37,6 +37,11 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **It develops each roll with that stock.** Sixty-eight emulsions, from Kodachrome 25 to T-MAX
   P3200, each with its own curve, colour, grain and glow.
 - **It develops a roll the way it was rated.** A push or a pull is read from the roll's own log --
+- **Auto levels, off unless asked for.** A print's whites sit at the film's own ceiling, and a flat
+  subject sits in half the range. `--stretch` (or **Auto levels** in the develop panel) takes the
+  print's own black and white points to the full range, as a printer would; with it off the print
+  is byte for byte what it was.
+
   the line the camera writes beside the film and the exposures -- and carried to the print: the
   shadows come down, the grain doubles at one stop and triples at two, and a highlight does not
   move at all. [docs/engine.md](docs/engine.md) has the arithmetic and the measurements.

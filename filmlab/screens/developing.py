@@ -481,6 +481,7 @@ class _Developer(QThread):
         quality = int(s.get("quality") or 92)
         key = str(s.get("key") or "darkrooms").lower()
         ev = float(s.get("ev", 0.0) or 0.0)
+        stretch = bool(s.get("stretch", False))
         scan_key = SCAN_KEY if key.startswith("mfilm") else SCAN_KEY_DARKROOMS
         tables = s.get("tables") or shipped_or_none()
         out_parent = Path(s.get("out") or ".")
@@ -519,7 +520,7 @@ class _Developer(QThread):
 
                 develop_one(raw_roll, look, raws, out=out_parent, size=size,
                             tables=tables, scan_key=scan_key, quality=quality,
-                            on_frame=on_frame, jobs=jobs, ev=ev,
+                            on_frame=on_frame, jobs=jobs, ev=ev, stretch=stretch,
                             stop=lambda: self._stop)
                 done += frames
             else:
