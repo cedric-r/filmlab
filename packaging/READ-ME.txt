@@ -33,6 +33,21 @@ nothing else:
 
     filmlab\filmlab.exe --develop frame.CR2 --film portra400 --print full --push 1
 
+Auto levels, if you want the whites at white
+--------------------------------------------
+A print leaves the film with its whites at the film's own ceiling — 238 out of 255 — and the
+scanner key puts every frame's average at about 105 out of 255, whatever was in front of the
+camera. That is the film's arithmetic, and it is what you are looking at.
+
+If you would rather the print were stretched the way a printer sets its own black and white
+points, turn on Auto levels in the develop panel, or ask the command line:
+
+    filmlab\filmlab.exe --develop frame.CR2 --film portra400 --print full --stretch
+
+The picture's own black point — the luminance below which a tenth of a per cent of it lies —
+goes to black, and the bright end of the same span goes to white, at most four times over.
+It is off unless you ask for it: with it off the print is byte for byte what it was.
+
 Your camera's own noise
 -----------------------
 A sensor adds noise, and how much depends on the camera and the ISO. The chromatic half of it
