@@ -48,6 +48,15 @@ The picture's own black point — the luminance below which a tenth of a per cen
 goes to black, and the bright end of the same span goes to white, at most four times over.
 It is off unless you ask for it: with it off the print is byte for byte what it was.
 
+Frames the roll's log does not name
+-----------------------------------
+A roll can be shot past the end of the roll log's own list. Those extra files lie after that
+roll's last listed frame and before the next roll's first one, so this program develops them
+as that roll — its film, its rating, its folder. It is on unless you turn it off: untick
+"Unlisted frames join the roll before them" in the develop panel, or
+
+    filmlab\filmlab.exe --develop D:\card --no-infer
+
 Your camera's own noise
 -----------------------
 A sensor adds noise, and how much depends on the camera and the ISO. The chromatic half of it

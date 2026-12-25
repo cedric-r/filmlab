@@ -233,6 +233,27 @@ should do. The texture figure is much larger at Large, which is what doubling th
 like where the print resolves grain at all: the 720 screen print resolves little, by design, so a
 push measured only there understates itself.
 
+## Frames a roll's log does not name
+
+A roll can be shot past the end of its own log: the card then holds files no `ROLL_*.TXT` lists.
+They lie after the roll's last listed frame and before the next roll's first one, so they are
+that roll's own -- its film, its rating, its folder -- and they develop with it. On by default;
+`--no-infer` (or unticking **Unlisted frames join the roll before them** in the develop panel)
+leaves them loose, where the only way to develop one is `--film`.
+
+* The ruler is the number at the end of the file's name (`IMG_7796.CR2` is 7796), held against
+  the numbers of the rolls' own listed frames.
+* A frame **before the first roll** has no roll to belong to and stays loose.
+* A **hole in the middle** of a roll's list is left alone: filling it would renumber the log's
+  own frames after it, and those numbers are what a print is named by.
+* If the numbering goes backwards between two rolls -- a wrap -- no gap is measured and nothing
+  is inferred for the earlier roll.
+* An inferred frame is marked `inferred` and numbered after the log's own frames, so its print
+  is `03_IMG_7796.jpg`; the run says how many it added (`3 frame(s) (1 not in its log)`) and the
+  contact sheet says `4 frames (the log says 2)` once the count passes the roll's exposures.
+
+`tools/check-infer.py` builds such a card out of real frames and holds every line of the above.
+
 ## Auto levels, off unless asked for
 
 A print comes off the finish table with the film's own ceiling on its whites -- 238 on a real

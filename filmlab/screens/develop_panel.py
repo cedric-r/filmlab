@@ -476,7 +476,12 @@ class DevelopPanel(QWidget):
         # full range. Off unless asked for, because with it off the print is mfilm's
         self.stretch = TickRow("Auto levels",
                                "Stretch the print to its own black and white points.")
-        for box in (self.date_on, self.skip_done, self.show_folder, self.stretch):
+        # a roll shot past the end of its own log: the extra frames are the roll's, and
+        # develop with its film and rating, unless this is unticked
+        self.infer = TickRow("Unlisted frames join the roll before them",
+                             "Frames no roll log names are developed as the roll they followed.",
+                             checked=True)
+        for box in (self.date_on, self.skip_done, self.show_folder, self.stretch, self.infer):
             self.body.addWidget(box)
             self.body.addSpacing(10)
         self.body.addSpacing(8)
@@ -544,6 +549,7 @@ class DevelopPanel(QWidget):
             # photographer reads ("as the camera judged") rather than a number
             "ev": float(STOPS[self.exposure.currentIndex()]),
             "stretch": bool(self.stretch.isChecked()),
+            "infer": bool(self.infer.isChecked()),
             "tables": Path(self.tables) if self.tables else None,
             "films": {roll_id(row.roll): row.film_key() for row in self._rows} or None,
         }

@@ -108,7 +108,8 @@ def develop(photo, film, size="large", out=None, tables=None, quality=92,
 
 def process_folder(folder, out=None, film=None, size="full", tables=None,
                    scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
-                   jobs: int | None = None, push: int | None = None, stretch: bool = False) -> int:
+                   jobs: int | None = None, push: int | None = None, stretch: bool = False,
+                   infer: bool = True) -> int:
     """A whole folder of photographs: every roll its records describe.
 
     `film` is only ever for frames no record names, because a record always knows
@@ -118,7 +119,8 @@ def process_folder(folder, out=None, film=None, size="full", tables=None,
     from .folder import process
 
     process(Path(folder), out=out, film=film, size=size, tables=tables,
-            scan_key=scan_key, quality=quality, jobs=jobs, push=push, stretch=stretch)
+            scan_key=scan_key, quality=quality, jobs=jobs, push=push, stretch=stretch,
+            infer=infer)
     return 0
 
 
@@ -149,6 +151,9 @@ def main(argv=None) -> int:
                     help="auto levels: stretch the print to its own black and white points,"
                          " as a printer would set them (default: off, which is mfilm's"
                          " arithmetic byte for byte)")
+    ap.add_argument("--no-infer", dest="infer", action="store_false", default=True,
+                    help="do not give the frames no roll log names to the roll before them:"
+                         " leave them loose (default: they join that roll and develop as it)")
     ap.add_argument("--key", choices=("darkrooms", "mfilm"), default="darkrooms",
                     help="which scanner key to develop with: the desktop's 0.105, or"
                          " mfilm's own 0.11 (default darkrooms)")
@@ -169,7 +174,7 @@ def main(argv=None) -> int:
             return process_folder(where, out=args.out, film=args.film,
                                   size=args.print_size or "full", tables=args.tables,
                                   scan_key=key, quality=args.quality, jobs=args.jobs,
-                                  push=args.push, stretch=args.stretch)
+                                  push=args.push, stretch=args.stretch, infer=args.infer)
         return develop(args.develop, args.film or DEFAULT_FILM,
                        args.print_size or "large", out=args.out,
                        tables=args.tables, quality=args.quality, scan_key=key,

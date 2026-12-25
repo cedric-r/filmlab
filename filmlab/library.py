@@ -23,7 +23,7 @@ from pathlib import Path
 
 from .engine import load_stocks
 from .model import Roll, Source, Stock
-from .rolls import MONTHS, Roll as Record, is_roll_record, read_roll
+from .rolls import MONTHS, Roll as Record, infer, is_roll_record, read_roll
 
 #: what a developed picture looks like, and what records one
 PRINT_SUFFIXES = (".jpg", ".jpeg", ".png")
@@ -77,7 +77,10 @@ def records(root) -> list[Record]:
             record = read_roll(path)
             if record is not None:
                 found.append(record)
-    return sorted(found, key=lambda r: (r.loaded or "", r.number))
+    found = sorted(found, key=lambda r: (r.loaded or "", r.number))
+    # the frames no log names go to the roll they followed: the window counts them as
+    # that roll's own, and the develop panel's own tick can turn the inference off
+    return infer(found)
 
 
 def _frame_number(path: Path) -> int:

@@ -18,6 +18,7 @@ import multiprocessing as mp
 import os
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,7 @@ from .engine import Shipment, load_stocks
 from .engine.table import shipped_or_none
 from .engine.develop import SIZE_NAMES, SCAN_KEY, SCAN_KEY_DARKROOMS, Develop, Size, size_of
 from .engine.frame import Frame
-from .rolls import MONTHS, Exposure, Roll, find_rolls, loose
+from .rolls import MONTHS, Exposure, Roll, find_rolls, infer as infer_frames, loose
 
 #: what a card keeps its tables in, and where a card root is from a DCIM folder
 CARD_TABLES = ("ML/DARKROOM", "ML/DARKROOM/", "DARKROOM")
@@ -205,7 +206,10 @@ def contact_sheet(paths: list[Path], roll: Roll, film_name: str, out: Path,
                if when else roll.loaded)
         draw.text((pad, pad), f"ROLL {roll.number}", font=font, fill=AMBER)
         draw.text((pad + 200, pad + 4),
-                  f"{film_name}   {day}   {len(frames)} of {roll.exposures} frames",
+                  f"{film_name}   {day}   "
+                  + (f"{len(frames)} frames (the log says {roll.exposures})"
+                     if len(frames) > roll.exposures
+                     else f"{len(frames)} of {roll.exposures} frames"),
                   font=small or font, fill=INK)
 
     for i, image in enumerate(frames):
@@ -353,7 +357,8 @@ def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL
                 tables=None, scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
                 on_frame=None, overwrite: bool = False,
                 jobs: int | None = None, stop=None, ev: float = 0.0,
-                push: int | None = None, stretch: bool = False) -> list[Path]:
+                push: int | None = None, stretch: bool = False,
+                infer: bool = True) -> list[Path]:
     """One roll's record into a folder of its own, with the record and the sheet.
 
     `develop_roll` writes the pictures and nothing else. A folder of prints only
@@ -362,6 +367,12 @@ def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL
     this program, and by the window that has to show them. `process` does this for
     every roll it finds; a window that develops one roll at a time needs it too.
     """
+    if not infer:
+        # the window's tick can turn the inference off: back to the log's own list, and
+        # only that, with the frame numbers the log gave them
+        kept = [e for e in roll.frames if not getattr(e, "inferred", False)]
+        if len(kept) != len(roll.frames):
+            roll = replace(roll, frames=kept)
     if into is None:
         into = output_folder(roll, getattr(look, "short", None) or look.name.replace(" ", ""),
                              Path(out) if out else Path(folder).parent)
@@ -390,7 +401,8 @@ def develop_one(roll: Roll, look, folder, into=None, out=None, *, size=Size.FULL
 def process(folder, out=None, film=None, size=Size.FULL, tables=None,
             scan_key: float = SCAN_KEY_DARKROOMS, quality: int = 92,
             on_frame=None, overwrite: bool = False, jobs: int | None = None,
-            push: int | None = None, stretch: bool = False) -> int:
+            push: int | None = None, stretch: bool = False,
+            infer: bool = True) -> int:
     """A whole folder: every roll its records describe, then anything loose.
 
     Returns the number of prints written. `film` only ever applies to frames no
@@ -401,6 +413,10 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
         print(f"  not a folder: {folder}")
         return 0
     rolls = find_rolls(folder)
+    if infer:
+        # the frames no log names, given to the roll they followed: a roll shot past
+        # the end of its own list still develops as that roll
+        rolls = infer_frames(rolls)
     spread = loose(folder, rolls)
     own = tables_for(folder, tables)
     tables = own or shipped_or_none()
@@ -430,8 +446,11 @@ def process(folder, out=None, film=None, size=Size.FULL, tables=None,
             continue
         into = output_folder(roll, getattr(look, "short", None) or look.name.replace(" ", ""),
                              Path(out) if out else folder.parent)
+        added = sum(1 for e in roll.frames if getattr(e, "inferred", False))
         print(f"  ROLL_{roll.number}  {look.name}  {roll.loaded}  "
-              f"{len(roll.frames)} frame(s) -> {into.name}")
+              f"{len(roll.frames)} frame(s)"
+              + (f" ({added} not in its log)" if added else "")
+              + f" -> {into.name}")
         paths = develop_one(roll, look, folder, into, size=size, push=push, tables=tables,
                             scan_key=scan_key, quality=quality, jobs=jobs,
                             on_frame=on_frame, overwrite=overwrite, stretch=stretch)

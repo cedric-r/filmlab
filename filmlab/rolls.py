@@ -27,6 +27,7 @@ but nothing here needs a card: a copy on disk reads the same.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -46,6 +47,9 @@ class Exposure:
     file: str
     at: str = ""
     aperture: str = ""
+    #: named by no roll log: it followed this roll's last listed frame and was given to
+    #: the roll anyway (see `infer`), so a caller can tell it from the log's own list
+    inferred: bool = False
 
     @property
     def stem(self) -> str:
@@ -175,3 +179,57 @@ def loose(folder, rolls: list[Roll] | None = None) -> list[Path]:
     named = frames_of(rolls if rolls is not None else find_rolls(folder))
     return sorted(p for p in folder.iterdir()
                   if p.suffix.upper() in (".CR2", ".RAW", ".DNG") and p.name not in named)
+
+
+def frame_number(path) -> int | None:
+    """The number the camera gave a file: `IMG_7794.CR2` is 7794."""
+    m = re.search(r"(\d+)$", Path(path).stem)
+    return int(m.group(1)) if m else None
+
+
+def infer(rolls: list[Roll]) -> list[Roll]:
+    """Give the frames no roll log names to the roll they followed, as that roll's own.
+
+    A roll shot past the end of its log -- more exposures on the card than the log lists --
+    leaves files that no record names. They lie after the roll's last listed frame and before
+    the next roll's first one, so they belong to that roll: its film, its rating, its folder.
+    A frame before the first roll has no roll to belong to and stays loose, and a hole in the
+    middle of a roll's list is left alone rather than renumbered.
+
+    Each frame added is marked `inferred`, so a caller that wants the log's own list back can
+    drop them again (the develop panel has a tick that does exactly that).
+    """
+    by_dir: dict[Path, list[Roll]] = {}
+    for r in rolls:
+        if r.where is not None:
+            by_dir.setdefault(Path(r.where).parent, []).append(r)
+
+    for folder, group in by_dir.items():
+        group = sorted(group, key=lambda r: (r.loaded or "", r.number))
+        found = frames_of(group)
+        spare = [(n, p) for p in loose(folder, group)
+                 if (n := frame_number(p)) is not None]
+        for i, roll in enumerate(group):
+            nums = [n for e in roll.frames if (n := frame_number(e.file)) is not None]
+            if not nums:
+                continue
+            hi = max(nums)
+            # the first listed frame of the next roll that lists any: the ruler the gap is
+            # measured against. No next roll at all, and everything after this one is its own.
+            nxt = None
+            for later in group[i + 1:]:
+                later_nums = [n for e in later.frames
+                              if (n := frame_number(e.file)) is not None]
+                if later_nums:
+                    nxt = min(later_nums)
+                    break
+            if nxt is not None and nxt <= hi:
+                continue            # the numbering went backwards: no gap can be measured
+            for n, p in sorted(spare):
+                if p.name in found:
+                    continue
+                if hi < n and (nxt is None or n < nxt):
+                    roll.frames.append(Exposure(n=len(roll.frames) + 1, file=p.name,
+                                                inferred=True))
+                    found.add(p.name)
+    return rolls

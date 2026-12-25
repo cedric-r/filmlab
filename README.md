@@ -34,6 +34,10 @@ Point it at a folder of photographs and it works the rest out for itself.
 - **It reads the camera's own roll records.** Each roll log names the stock that was in the camera
   and the exposure number of every frame, so a folder of RAW files becomes a set of rolls rather
   than a pile of images.
+- **It picks up the frames a roll's log does not name.** A roll shot past the end of its own log
+  leaves files that no `ROLL_*.TXT` lists; they lie after that roll's last frame and before the
+  next roll's first, so they develop as that roll -- its film, its rating, its folder. On by
+  default; `--no-infer` leaves them loose.
 - **It develops each roll with that stock.** Sixty-eight emulsions, from Kodachrome 25 to T-MAX
   P3200, each with its own curve, colour, grain and glow.
 - **It develops a roll the way it was rated.** A push or a pull is read from the roll's own log --

@@ -89,6 +89,7 @@ def main() -> int:
     failures += checked("a push and a pull", "check-push.py")
     failures += checked("auto levels", "check-stretch.py")
     failures += checked("the film supply on a card", "check-supply.py")
+    failures += checked("the frames a roll log does not name", "check-infer.py")
     failures += checked("the controls that are drawn", "probe-ui.py")
     failures += checked("the camera data on a print", "check-exif.py")
 
