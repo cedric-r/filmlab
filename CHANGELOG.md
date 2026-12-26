@@ -48,9 +48,10 @@ The first public release.
 
 ### Windows
 
-- `filmlab-windows-x64.zip` — a frozen PyInstaller build (Python 3.10.6, PySide6 6.12.0).
-  No installer and no Python needed: unzip it and run `filmlab.exe`, with `READ-ME.txt`
-  beside it.
+- `filmlab-0.1.0-windows-x64.zip` on the releases page — the same build the site serves
+  as `filmlab-windows-x64.zip` — a frozen PyInstaller build (Python 3.10.6, PySide6
+  6.12.0). No installer and no Python needed: unzip it and run `filmlab.exe`, with
+  `READ-ME.txt` beside it.
 
 ### Checks
 
