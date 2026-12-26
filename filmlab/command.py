@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ratings
+from . import __version__, ratings
 from .bodies import for_frame
 from .engine import Shipment
 from .engine.table import shipped_or_none, load_stocks
@@ -127,6 +127,7 @@ def process_folder(folder, out=None, film=None, size="full", tables=None,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="filmlab", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"filmlab {__version__}")
     ap.add_argument("--films", action="store_true", help="list the films and exit")
     ap.add_argument("--develop", metavar="CR2", help="develop a RAW and exit")
     ap.add_argument("--film", default=None,

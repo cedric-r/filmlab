@@ -42,6 +42,7 @@ The first public release.
   off).
 - **The film supply screen** writes the card's `ML/FILMSUP.TXT` and reads back what the
   camera spent (`ML/FILMSUP.USE`).
+- **`filmlab --version`** says which version this is; the window title carries it too.
 - **A camera with no noise profile gets a warning** with *Ignore* and *Calibrate*; the
   calibration screen measures the body from a plain surface shot once per ISO.
 
