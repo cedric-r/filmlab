@@ -33,7 +33,7 @@
 
   <section id="what">
     <p class="label">What it does</p>
-    <h2>Five things, and the screen each one happens on</h2>
+    <h2>Six things, and the screen each one happens on</h2>
 
     <div class="shot">
       <div class="shot-text">
@@ -82,6 +82,28 @@
 
     <div class="shot">
       <div class="shot-text">
+        <h3>Your camera's own noise</h3>
+        <p>
+          A sensor adds noise, and how much depends on the camera and the ISO, so a 5D and a
+          6D at the same ISO do not start from the same place — and the finer the film, the
+          more of that difference reaches the print. FilmLab takes out the chroma half of it,
+          because film's own grain is grey by construction; the luma it leaves alone, because
+          luma texture is what grain is. The strength comes from a measurement of that
+          particular camera: at ISO 200 it takes out 23% of the fine chroma band, at ISO 25600
+          it takes out 92%, leaving the luma to within 0.08%. Nothing is guessed for a camera
+          nobody has measured — with no profile there is no denoise at all, and the prints are
+          byte for byte what they were. One command measures yours from a plain surface, one
+          frame at each ISO you use.
+        </p>
+      </div>
+      <figure>
+        <img class="screen" src="img/screen-calibrate.jpg" alt="The noise library screen: how to shoot the calibration, and the cameras already measured" width="1180" height="738">
+        <figcaption>The noise library: the calibration a photographer makes for their own camera.</figcaption>
+      </figure>
+    </div>
+
+    <div class="shot">
+      <div class="shot-text">
         <h3>It develops while you watch</h3>
         <p>
           The darkroom: a print rising in the tray, the finished strips hung on the drying
@@ -109,6 +131,65 @@
         <img class="screen" src="img/screen-prints.jpg" alt="The contact sheet of a developed roll, with the folder it was written to" width="1180" height="760">
         <figcaption>The contact sheet the run wrote, and the folder it wrote it in.</figcaption>
       </figure>
+    </div>
+  </section>
+
+  <section id="more">
+    <p class="label">And in the same run</p>
+    <h2>Four changes with no screen of their own</h2>
+
+    <div class="shot">
+      <div class="shot-text">
+        <h3>It develops a roll the way it was rated</h3>
+        <p>
+          A roll log can carry a rating — <code>push = &lt;stops&gt;</code>, the line the camera
+          writes beside the film and the exposures — and FilmLab carries it to the print: the
+          shadows come down, the grain doubles at one stop and triples at two, and a highlight
+          does not move at all. The rating is on the roll's card and written into the print's
+          own comment. There is no control for it here, on purpose: the rating was chosen in
+          the camera with the light, and a desktop control could put a push on a film that
+          never selected one.
+        </p>
+      </div>
+    </div>
+
+    <div class="shot">
+      <div class="shot-text">
+        <h3>It checks a rating rather than trusting it</h3>
+        <p>
+          The camera rates a film by moving its ISO, so a frame's own tags say what it was shot
+          at, and a roll's log can be held against them — FilmLab says so before it develops
+          when the two disagree. And where the maker publishes how far a stock will go, a
+          rating past that chart is named, with the sheet it came from.
+        </p>
+      </div>
+    </div>
+
+    <div class="shot">
+      <div class="shot-text">
+        <h3>It picks up the frames a roll's log does not name</h3>
+        <p>
+          A roll can be shot past the end of its own log. Those files lie after that roll's last
+          listed frame and before the next roll's first, so they are that roll's own — its film,
+          its rating, its folder — and they develop with it. On by default;
+          <code>--no-infer</code> leaves them loose.
+        </p>
+      </div>
+    </div>
+
+    <div class="shot">
+      <div class="shot-text">
+        <h3>Auto levels, off unless asked for</h3>
+        <p>
+          A print leaves the film with its whites at the film's own ceiling — 238 out of 255 —
+          and the scanner key puts every frame's average at about 105 out of 255, whatever was
+          in front of the camera. <strong>Auto levels</strong>, or <code>--stretch</code> on
+          the command line, takes the print's own black and white points to the full range, as
+          a printer would set them. On a window at CineStill 800T it is a 1.10× stretch; on a
+          flat subject, 2.02×. It is off by default, and with it off the print is byte for byte
+          what it was.
+        </p>
+      </div>
     </div>
   </section>
 
@@ -175,7 +256,23 @@
         </tr>
         <tr>
           <th>Camera data</th>
-          <td>38 EXIF tags on every print, taken from the frame that was developed</td>
+          <td>38 EXIF tags on every print, taken from the frame that was developed — and the film, by name and key, with the roll's push or pull</td>
+        </tr>
+        <tr>
+          <th>The rating</th>
+          <td>read from the roll's own log — the grain ×2 at a push of one stop, ×3 at two — and on the roll's card and in the print's comment</td>
+        </tr>
+        <tr>
+          <th>Frames a log never named</th>
+          <td>developed as the roll they followed; on by default, <code>--no-infer</code> leaves them loose</td>
+        </tr>
+        <tr>
+          <th>Auto levels</th>
+          <td>off unless asked for: a 1.10× stretch on a window, 2.02× on a flat subject</td>
+        </tr>
+        <tr>
+          <th>Your camera's noise</th>
+          <td>the chroma half taken out, sized by a calibration of that camera: 23% of the fine chroma band at ISO 200 rising to 92% at ISO 25600, luma to within 0.08%</td>
         </tr>
         <tr>
           <th>The film supply</th>
@@ -219,7 +316,8 @@
         <h3>Windows</h3>
         <p>
           A portable build: unzip it and run <code>filmlab.exe</code>. There is nothing to
-          install — Qt, Python and the 68 film tables are inside the folder. About 67&nbsp;MB.
+          install — Qt, Python and the 68 film tables are inside the folder. About 67&nbsp;MB,
+          with a short release note — <code>READ-ME.txt</code> — beside the program.
         </p>
         <p>
           <a class="btn" href="filmlab-windows-x64.zip">Download for Windows</a>

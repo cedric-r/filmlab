@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site" / "img"
 
 #: screen, and the width to serve it at. The application's own screenshots are 1440 wide.
-SCREENS = ("waiting", "choosing", "darkroom", "prints", "emulsions")
+SCREENS = ("waiting", "choosing", "darkroom", "prints", "emulsions", "calibrate")
 SCREEN_W = 1180
 
 #: the photographs, size and quality. Portrait frames from roll 107.
