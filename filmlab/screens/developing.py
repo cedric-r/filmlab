@@ -2,20 +2,20 @@
 
 Darkrooms' darkroom: the strips drying on the line, a print coming up in the
 tray, and along the right a column that says which roll is in, which frame,
-how long it has run, and which of the engine's stages it is on. `theme` keeps
+how long it has run and how far through the run it is. `theme` keeps
 the safelight reds (`SAFELIGHT`, `SAFELIGHT_DEEP`, `SAFELIGHT_BRIGHT`) for this
 screen alone: everywhere else amber marks an action, and here the safelight
 does, because the safelight *is* the darkroom.
 
-The stages are filmlab's own, written down in mfilm's `ml-dev/DEVELOPING.md`
-and in `engine/develop.py`: the raw path, the frame's balance, where it clips,
-camera colour to sRGB, the scanner's key, the vignette, the glow, the film's
-table, the grain and the file. They are named here as the darkroom names them —
-plain verbs, not invented postures.
+There is no stage readout. An earlier version of this screen showed the engine's ten
+steps as chips and named a current one, but what it was reading was `developed /
+total` — the run's progress wearing the names of stages that happen inside a single
+frame, of which several are in flight at once. A stage belongs to one photo, and the
+screen does not know which one; so it does not name one.
 
 `start()` runs the develop on a `QThread`, one roll after another, and
-`develop_roll`'s `on_frame` is the feed: the frame count, the clock, the
-counters and the stage all come from it. Stop ends it between frames. Rendered
+`develop_roll`'s `on_frame` is the feed: the frame count, the clock and the
+counters all come from it. Stop ends it between frames. Rendered
 by `--shot` there is no run, so the screen shows a plausible mid-run state built
 from the demo rolls.
 """
@@ -33,22 +33,6 @@ from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .. import theme
-
-#: The engine's ten steps, in order, as the darkroom names them — the name that
-#: goes on the chip and over the clock, then the line that says what the step
-#: does. (`ml-dev/DEVELOPING.md`, and `engine/develop.py` for steps 5 to 10.)
-STEPS: tuple[tuple[str, str], ...] = (
-    ("Loading", "the picture area, the masked columns and the white balance"),
-    ("Balancing", "the frame's own balance, from Canon's maker note"),
-    ("Clipping", "where this frame's highlights blow out"),
-    ("Converting", "the camera's matrix, to linear sRGB"),
-    ("Exposing", "the frame keyed to the lab's scanner, 0.11"),
-    ("Vignetting", "1 − 0.06x² − 0.06y² across the picture"),
-    ("Glowing", "halation gathered on a quarter grid and spread"),
-    ("Printing", "the film's table, read through the tetrahedron"),
-    ("Graining", "a draw at every print pixel, spread into clumps"),
-    ("Saving", "JPEG, quality 92, 4:2:0, sRGB"),
-)
 
 _CENTRE = int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
 
@@ -542,9 +526,8 @@ class _Developer(QThread):
         elapsed = int(time.monotonic() - began)
         per_frame = elapsed / developed if developed else 0.0
         left = int(per_frame * max(total - developed, 0))
-        stage = min(len(STEPS) - 1, int(developed / total * len(STEPS))) if total else 0
         state = {"developed": developed, "frame_no": frame_no,
-                 "elapsed": elapsed, "left": left, "step": stage}
+                 "elapsed": elapsed, "left": left}
         if picture is not None:
             state["picture"] = str(picture)
         self.progress.emit(state)
@@ -586,7 +569,7 @@ class _Developer(QThread):
 
 
 class DevelopingScreen(QWidget):
-    """The safelight, the drying line, the step readout and the parallel develop."""
+    """The safelight, the drying line, the counters and the parallel develop."""
 
     back = Signal()
     finished = Signal(bool)     # a run has ended: True if it ran the whole way
@@ -608,7 +591,6 @@ class DevelopingScreen(QWidget):
         self._total = 0
         self._developed = 0
         self._frame_no = 0
-        self._step = 0
         self._workers = 0
         self._elapsed = 0
         self._left = 0
@@ -636,8 +618,6 @@ class DevelopingScreen(QWidget):
         t = theme
         return f"""
         QLabel#accent {{ color: {t.SAFELIGHT_BRIGHT}; font-size: 11px; font-weight: 600; }}
-        QLabel#stepname {{ color: {t.INK}; font-size: 20px; font-weight: 600; }}
-        QLabel#stepnote {{ color: {t.INK_MUTED}; font-size: 13px; }}
         QLabel#counter {{ color: {t.INK}; font-size: 25px; font-weight: 600; }}
         QLabel#counterlabel {{ color: {t.INK_FAINT}; font-size: 10px; font-weight: 600; }}
         QPushButton#stop {{
@@ -688,17 +668,6 @@ class DevelopingScreen(QWidget):
 
         self.clock = Clock()
         col.addWidget(self.clock, 0, Qt.AlignmentFlag.AlignLeft)
-        col.addSpacing(24)
-
-        self.step = QLabel("—")
-        self.step.setObjectName("stepname")
-        col.addWidget(self.step)
-        col.addSpacing(6)
-
-        self.note = QLabel("")
-        self.note.setObjectName("stepnote")
-        self.note.setWordWrap(True)
-        col.addWidget(self.note)
         col.addSpacing(28)
 
         counters = QHBoxLayout()
@@ -723,20 +692,6 @@ class DevelopingScreen(QWidget):
         body.addWidget(column, 0)
         root.addLayout(body, 1)
 
-        root.addSpacing(18)
-        chips = QHBoxLayout()
-        chips.setSpacing(9)
-        self._chips: list[QLabel] = []
-        for i, (name, _note) in enumerate(STEPS):
-            chip = QLabel(f"No. {i + 1:02d}  {name}")
-            chip.setFont(theme.font(11, 600))
-            chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._chips.append(chip)
-            chips.addWidget(chip)
-        chips.addStretch(1)
-        root.addLayout(chips)
-
-        self._highlight(self._step)
         self.setStyleSheet(self._sheet())
 
     def _counter(self, value: str, label: str) -> tuple[QWidget, QLabel]:
@@ -755,27 +710,6 @@ class DevelopingScreen(QWidget):
         return box, num
 
     # -- the state --------------------------------------------------------
-
-    def _highlight(self, current: int):
-        t = theme
-        for i, chip in enumerate(self._chips):
-            if i == current:
-                chip.setStyleSheet(
-                    f"color:{t.INK}; background:{t.SAFELIGHT_DEEP}; font-size:11px; font-weight:600;"
-                    f"border:1px solid {t.SAFELIGHT_BRIGHT}; border-radius:{t.RADIUS_CONTROL}px;"
-                    "padding:7px 12px;")
-            else:
-                chip.setStyleSheet(
-                    f"color:{t.INK_FAINT}; background:transparent; font-size:11px; font-weight:600;"
-                    f"border:1px solid {t.HAIRLINE_STRONG}; border-radius:{t.RADIUS_CONTROL}px;"
-                    "padding:7px 12px;")
-
-    def _set_step(self, index: int):
-        self._step = max(0, min(len(STEPS) - 1, index))
-        name, note = STEPS[self._step]
-        self.step.setText(name)
-        self.note.setText(f"Frame {self._frame_no:02d} · {note}")
-        self._highlight(self._step)
 
     def _set_counters(self):
         self.v_developed.setText(f"{self._developed}/{self._total}")
@@ -811,7 +745,6 @@ class DevelopingScreen(QWidget):
         self._finished = False
         self._began = time.monotonic()
         self._ticker.start()
-        self._set_step(0)
         # Nothing of the last run survives on the screen. The tray and the line are the
         # only two things here that hold a picture, and neither used to be emptied: a run
         # began with the previous run's print still in the tray, and said "roll 1 of 1"
@@ -874,7 +807,6 @@ class DevelopingScreen(QWidget):
             self._finished = state["finished"]
         if self._rolls:
             self._set_place(self._rolls[self._roll_index], self._frame_no)
-        self._set_step(state.get("step", self._step))
         self._set_counters()
 
     def _on_done(self):
@@ -921,5 +853,4 @@ class DevelopingScreen(QWidget):
         self.roll_cap.setText(roll.caption)
         self.film.setText(roll.stock.name)
         self._set_place(roll, self._frame_no)
-        self._set_step(5)
         self._set_counters()
