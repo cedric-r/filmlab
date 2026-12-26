@@ -1,6 +1,6 @@
 [project]
 name = "filmlab"
-version = "0.0.1"
+dynamic = ["version"]
 description = "A desktop developer for film-camera rolls, compatible with M-Film's Darkrooms."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,9 @@ filmlab = "filmlab.cli:main"
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "filmlab.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["filmlab*"]

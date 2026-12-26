@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
                                QVBoxLayout, QWidget)
 
 from . import bodies, theme
+from . import __version__ as _VERSION
 from .library import elapsed as printed_seconds, read_prints, scan
 from .model import Roll, Source
 from .screens.calibrate import CalibrateScreen, UnknownBodyDialog
@@ -37,8 +38,6 @@ ROUTES = ("connect", "rolls", "supply", "developing", "lights", "films",
           "calibrate", "develop")
 # every screen in the stack carries its own index; "develop" is the
 # panel, which is not a screen at all and is opened over the rolls
-_VERSION = "0.0.1"
-
 
 class Aperture(QWidget):
     """The mark: an amber tile with a dark lens in it."""
@@ -126,7 +125,7 @@ class MainWindow(QMainWindow):
     def __init__(self, demo: bool = False, folder: str | None = None,
                  card: str | None = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("FilmLab")
+        self.setWindowTitle(f"FilmLab {_VERSION}")
         if LOGO is not None:                # a missing asset must not stop the window opening
             self.setWindowIcon(QIcon(str(LOGO)))
 
@@ -416,6 +415,7 @@ def main(argv=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("filmlab")
     app.setApplicationDisplayName("filmlab")
+    app.setApplicationVersion(_VERSION)
     app.setStyleSheet(theme.stylesheet())
 
     win = MainWindow(demo=args.demo or (bool(args.shot) and not source),

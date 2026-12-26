@@ -4,9 +4,8 @@ Where it stands, how to run it, how the tree is laid out.
 
 ## Status
 
-The **engine works, at every size, and is checked against mfilm's own** end to
-end. The screens are built but still show made-up rolls: the engine is not yet
-wired to them.
+**0.1.0, the first release.** The engine works at every size and is checked against
+mfilm's own end to end, and the screens are wired to it.
 
 - [x] design system (`filmlab/theme.py`) — Darkrooms' palette, type and rules
 - [x] the shell, and **Connect** and **Film rolls**
@@ -15,9 +14,10 @@ wired to them.
 - [x] **the stages** — exposure, vignette, halation, table, grain, the file
 - [x] **all four sizes**: Small, Medium and Large matched to mfilm's own prints,
       and Full at one to one from the RAW
+- [x] **the demosaic** — Full's sampling (Malvar–He–Cutler), the one number here
+      with no mfilm behind it
 - [x] **a command line** that develops a RAW at any of the four
-- [ ] **the demosaic** — Full's sampling, the one number here with no mfilm behind it
-- [ ] **Develop**, **Developing**, **Lights on**, **Choose a film**, wired to the engine
+- [x] **Develop**, **Developing**, **Lights on**, **Choose a film**, wired to the engine
 - [ ] **mfilm's print palette** — for an exact Small, and for the card's own `.FOP`
 
 

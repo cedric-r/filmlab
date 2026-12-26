@@ -8,7 +8,7 @@ everywhere else. There is also a built, tested Windows executable — see the la
 Install Python 3.11 or newer from python.org (the Microsoft Store build works too), then
 in the folder you saved the wheel in:
 
-    py -3.11 -m pip install filmlab-0.0.1-py3-none-any.whl
+    py -3.11 -m pip install filmlab-0.1.0-py3-none-any.whl
 
 Every dependency has a Windows wheel, `rawpy` included, so nothing has to be compiled.
 
@@ -54,7 +54,7 @@ Built and checked on an office PC: Windows 10, Python 3.10.6, x64. The result is
 that runs it.
 
     py -3.10 -m venv C:\path\to\build\venv
-    C:\path\to\build\venv\Scripts\python -m pip install pyinstaller filmlab-0.0.1-py3-none-any.whl
+    C:\path\to\build\venv\Scripts\python -m pip install pyinstaller filmlab-0.1.0-py3-none-any.whl
     C:\path\to\build\venv\Scripts\python -m PyInstaller --noconfirm --windowed ^
         --name filmlab --icon filmlab.ico --collect-all filmlab packaging\run_filmlab.py
 
