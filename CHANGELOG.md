@@ -6,6 +6,12 @@ would come out different, or a documented interface breaks; **minor** for a feat
 **patch** for a fix. A release is tagged `v<version>`, and its Windows build is attached
 to it.
 
+## Unreleased
+
+- **The print comes up out of the developer.** A frame's print now lands in the tray as the
+  blank sheet — solid safelight red — and rises to the whole picture over 1.4 seconds
+  (`PRINT_COME_UP`), starting over with each new print. It used to appear whole, at once.
+
 ## 0.1.0 — 2026-12-26
 
 The first public release.

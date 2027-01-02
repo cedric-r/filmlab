@@ -26,7 +26,7 @@ import math
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtGui import (QColor, QFont, QLinearGradient, QPainter, QPen,
                            QRadialGradient)
@@ -230,6 +230,10 @@ class DryingLine(QWidget):
 
 # --- the tray -------------------------------------------------------------
 
+#: how long a print takes to come up out of the developer, from the blank sheet to the
+#: whole picture. Every print starts again, so a roll that goes on gets each one rising.
+PRINT_COME_UP = 1.4
+
 
 class Tray(QWidget):
     """The developer tray, and the print coming up in it."""
@@ -241,11 +245,31 @@ class Tray(QWidget):
         self._print = None            # the print a frame has made, if one has
         self._frame = 0
         self._of = 0
+        self._up = 1.0                # 0 is the blank red sheet, 1 the whole print
+        self._up_clock = QElapsedTimer()
+        self._up_timer = QTimer(self)
+        self._up_timer.setInterval(33)    # ~30 a second is plenty for a slow rise
+        self._up_timer.timeout.connect(self._come_up)
 
     def set_photo(self, pixmap=None, frame: int = 0, of: int = 0) -> None:
-        """The print a frame has made: the tray shows it as it lands."""
+        """The print a frame has made: the tray shows it coming up in the bath."""
         self._print = pixmap if (pixmap is not None and not pixmap.isNull()) else None
         self._frame, self._of = int(frame), int(of)
+        if self._print is None:
+            self._up_timer.stop()
+            self._up = 1.0
+        else:
+            # a new print is the blank sheet first, and comes up from there
+            self._up = 0.0
+            self._up_clock.start()
+            self._up_timer.start()
+        self.update()
+
+    def _come_up(self) -> None:
+        """One step of the print coming up; the whole of it is up after PRINT_COME_UP."""
+        self._up = min(1.0, self._up_clock.elapsed() / 1000.0 / PRINT_COME_UP)
+        if self._up >= 1.0:
+            self._up_timer.stop()
         self.update()
 
     def paintEvent(self, _event):  # noqa: N802
@@ -285,15 +309,23 @@ class Tray(QWidget):
         print_rect = QRectF(0, 0, pw, ph)
         print_rect.moveCenter(bath.center())
         if self._print is not None:
-            # the frame the run has just written, whole, inside the print's own shape:
-            # the prints come up out of the developer as the roll goes on
+            # the frame the run has just written, inside the print's own shape: the sheet
+            # is solid safelight red until the print comes up out of the developer, and
+            # then the picture rises through it over PRINT_COME_UP
             pm = self._print
             scale = min(print_rect.width() / pm.width(),
                         print_rect.height() / pm.height())
             w, h = pm.width() * scale, pm.height() * scale
-            p.drawPixmap(QRectF(print_rect.left() + (print_rect.width() - w) / 2.0,
-                                print_rect.top() + (print_rect.height() - h) / 2.0,
-                                w, h), pm, QRectF(pm.rect()))
+            where = QRectF(print_rect.left() + (print_rect.width() - w) / 2.0,
+                           print_rect.top() + (print_rect.height() - h) / 2.0,
+                           w, h)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.SAFELIGHT))
+            p.drawRect(where)
+            if self._up > 0.0:
+                p.setOpacity(self._up)
+                p.drawPixmap(where, pm, QRectF(pm.rect()))
+                p.setOpacity(1.0)
         else:
             self._photo(p, print_rect)
 

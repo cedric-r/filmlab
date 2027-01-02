@@ -92,6 +92,7 @@ def main() -> int:
     failures += checked("the frames a roll log does not name", "check-infer.py")
     failures += checked("the controls that are drawn", "probe-ui.py")
     failures += checked("the camera data on a print", "check-exif.py")
+    failures += checked("the print coming up in the tray", "check-tray.py")
 
     print("\nthe camera's own noise, and the calibration a photographer makes for it")
     failures += checked("the calibration", "check-calibrate.py")
